@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>個人用 動画保存ボックス</title>
+  <style>
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #101214;
+      color: #f2f2f2;
+      padding: 20px;
+    }
+
+    h1 {
+      font-size: 22px;
+      margin-bottom: 6px;
+    }
+
+    .note {
+      color: #aaa;
+      font-size: 13px;
+      margin-bottom: 20px;
+    }
+
+    .box {
+      background: #1b1f24;
+      border: 1px solid #333;
+      border-radius: 14px;
+      padding: 16px;
+      margin-bottom: 20px;
+    }
+
+    input, button {
+      font-size: 15px;
+      border-radius: 10px;
+      border: none;
+      padding: 10px 12px;
+      margin: 4px 0;
+    }
+
+    input[type="text"] {
+      width: 100%;
+      box-sizing: border-box;
+      background: #2a2f36;
+      color: white;
+      border: 1px solid #444;
+    }
+
+    input[type="file"] {
+      width: 100%;
+    }
+
+    button {
+      background: #4cafef;
+      color: #06111c;
+      font-weight: bold;
+      cursor: pointer;
+    }
+
+    button.delete {
+      background: #ff6666;
+      color: white;
+    }
+
+    button.download {
+      background: #8ee88e;
+      color: #061406;
+    }
+
+    .video-card {
+      background: #181c20;
+      border: 1px solid #333;
+      border-radius: 14px;
+      padding: 14px;
+      margin-bottom: 18px;
+    }
+
+    video {
+      width: 100%;
+      max-height: 420px;
+      border-radius: 10px;
+      background: black;
+      margin-top: 10px;
+    }
+
+    .meta {
+      color: #aaa;
+      font-size: 12px;
+      margin-top: 4px;
+    }
+
+    .row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 10px;
+    }
+  </style>
+</head>
+<body>
+
+  <h1>個人用 動画保存ボックス</h1>
+  <div class="note">
+    選んだ動画をこのブラウザ内に保存します。別の端末や別ブラウザには自動共有されません。
+  </div>
+
+  <div class="box">
+    <input type="text" id="titleInput" placeholder="動画タイトルを入力（空でもOK）" />
+    <input type="file" id="videoInput" accept="video/*" />
+    <button onclick="saveVideo()">動画を保存</button>
+  </div>
+
+  <div id="videoList"></div>
+
+  <script>
+    const DB_NAME = "personal_video_box";
+    const STORE_NAME = "videos";
+    let db;
+
+    function openDB() {
+      return new Promise((resolve, reject) => {
+        const request = indexedDB.open(DB_NAME, 1);
+
+        request.onupgradeneeded = (event) => {
+          db = event.target.result;
+          if (!db.objectStoreNames.contains(STORE_NAME)) {
+            db.createObjectStore(STORE_NAME, { keyPath: "id", autoIncrement: true });
+          }
+        };
+
+        request.onsuccess = (event) => {
+          db = event.target.result;
+          resolve(db);
+        };
+
+        request.onerror = () => {
+          reject("データベースを開けませんでした");
+        };
+      });
+    }
+
+    async function saveVideo() {
+      const fileInput = document.getElementById("videoInput");
+      const titleInput = document.getElementById("titleInput");
+
+      const file = fileInput.files[0];
+
+      if (!file) {
+        alert("動画ファイルを選んでください");
+        return;
+      }
+
+      const videoData = {
+        title: titleInput.value.trim() || file.name,
+        fileName: file.name,
+        type: file.type,
+        size: file.size,
+        createdAt: new Date().toLocaleString(),
+        blob: file
+      };
+
+      const transaction = db.transaction(STORE_NAME, "readwrite");
+      const store = transaction.objectStore(STORE_NAME);
+      store.add(videoData);
+
+      transaction.oncomplete = () => {
+        titleInput.value = "";
+        fileInput.value = "";
+        loadVideos();
+      };
+
+      transaction.onerror = () => {
+        alert("保存に失敗しました。動画が大きすぎる可能性があります。");
+      };
+    }
+
+    function loadVideos() {
+      const list = document.getElementById("videoList");
+      list.innerHTML = "";
+
+      const transaction = db.transaction(STORE_NAME, "readonly");
+      const store = transaction.objectStore(STORE_NAME);
+      const request = store.getAll();
+
+      request.onsuccess = () => {
+        const videos = request.result.reverse();
+
+        if (videos.length === 0) {
+          list.innerHTML = `<div class="note">まだ保存された動画はありません。</div>`;
+          return;
+        }
+
+        videos.forEach(video => {
+          const url = URL.createObjectURL(video.blob);
+          const sizeMB = (video.size / 1024 / 1024).toFixed(2);
+
+          const card = document.createElement("div");
+          card.className = "video-card";
+
+          card.innerHTML = `
+            <strong>${escapeHtml(video.title)}</strong>
+            <div class="meta">
+              ${escapeHtml(video.fileName)} / ${sizeMB} MB / ${video.createdAt}
+            </div>
+
+            <video controls src="${url}"></video>
+
+            <div class="row">
+              <button class="download" onclick="downloadVideo(${video.id})">ダウンロード</button>
+              <button class="delete" onclick="deleteVideo(${video.id})">削除</button>
+            </div>
+          `;
+
+          list.appendChild(card);
+        });
+      };
+    }
+
+    function deleteVideo(id) {
+      if (!confirm("この動画を削除しますか？")) return;
+
+      const transaction = db.transaction(STORE_NAME, "readwrite");
+      const store = transaction.objectStore(STORE_NAME);
+      store.delete(id);
+
+      transaction.oncomplete = () => {
+        loadVideos();
+      };
+    }
+
+    function downloadVideo(id) {
+      const transaction = db.transaction(STORE_NAME, "readonly");
+      const store = transaction.objectStore(STORE_NAME);
+      const request = store.get(id);
+
+      request.onsuccess = () => {
+        const video = request.result;
+        if (!video) return;
+
+        const url = URL.createObjectURL(video.blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = video.fileName || "video.mp4";
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      };
+    }
+
+    function escapeHtml(text) {
+      return String(text)
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;")
+        .replaceAll("'", "&#039;");
+    }
+
+    openDB().then(loadVideos);
+  </script>
+
+</body>
+</html>
