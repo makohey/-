@@ -3,25 +3,37 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
   <title>個人用 動画保存ボックス</title>
+
   <style>
+    * {
+      box-sizing: border-box;
+    }
+
     body {
       margin: 0;
+      padding: 20px;
       font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
       background: #101214;
       color: #f2f2f2;
-      padding: 20px;
     }
 
     h1 {
-      font-size: 22px;
-      margin-bottom: 6px;
+      font-size: 24px;
+      margin: 0 0 8px;
+    }
+
+    h2 {
+      font-size: 18px;
+      margin-top: 0;
     }
 
     .note {
       color: #aaa;
       font-size: 13px;
-      margin-bottom: 20px;
+      line-height: 1.6;
+      margin-bottom: 18px;
     }
 
     .box {
@@ -29,27 +41,29 @@
       border: 1px solid #333;
       border-radius: 14px;
       padding: 16px;
-      margin-bottom: 20px;
+      margin-bottom: 18px;
     }
 
     input, button {
+      width: 100%;
       font-size: 15px;
       border-radius: 10px;
       border: none;
-      padding: 10px 12px;
-      margin: 4px 0;
+      padding: 11px 12px;
+      margin-top: 8px;
     }
 
-    input[type="text"] {
-      width: 100%;
-      box-sizing: border-box;
+    input[type="text"],
+    input[type="url"] {
       background: #2a2f36;
-      color: white;
+      color: #fff;
       border: 1px solid #444;
     }
 
     input[type="file"] {
-      width: 100%;
+      background: #2a2f36;
+      color: #ddd;
+      border: 1px solid #444;
     }
 
     button {
@@ -59,14 +73,23 @@
       cursor: pointer;
     }
 
+    button:hover {
+      opacity: 0.9;
+    }
+
     button.delete {
       background: #ff6666;
-      color: white;
+      color: #fff;
     }
 
     button.download {
       background: #8ee88e;
       color: #061406;
+    }
+
+    button.warning {
+      background: #ffb347;
+      color: #201100;
     }
 
     .video-card {
@@ -77,39 +100,87 @@
       margin-bottom: 18px;
     }
 
-    video {
-      width: 100%;
-      max-height: 420px;
-      border-radius: 10px;
-      background: black;
-      margin-top: 10px;
+    .video-title {
+      font-weight: bold;
+      font-size: 16px;
+      word-break: break-word;
     }
 
     .meta {
       color: #aaa;
       font-size: 12px;
+      line-height: 1.5;
       margin-top: 4px;
+      word-break: break-word;
+    }
+
+    video {
+      width: 100%;
+      max-height: 420px;
+      border-radius: 10px;
+      background: #000;
+      margin-top: 10px;
     }
 
     .row {
-      display: flex;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
       gap: 8px;
-      flex-wrap: wrap;
       margin-top: 10px;
+    }
+
+    .status {
+      margin-top: 10px;
+      font-size: 13px;
+      color: #ffcf6a;
+      line-height: 1.6;
+      white-space: pre-wrap;
+    }
+
+    .empty {
+      color: #999;
+      font-size: 14px;
+      padding: 14px;
+      border: 1px dashed #444;
+      border-radius: 12px;
     }
   </style>
 </head>
+
 <body>
 
   <h1>個人用 動画保存ボックス</h1>
+
   <div class="note">
-    選んだ動画をこのブラウザ内に保存します。別の端末や別ブラウザには自動共有されません。
+    このページは、動画をこのブラウザ内に保存する個人用ツールです。<br>
+    ブラウザのデータ削除、別端末、別ブラウザでは保存内容が消えたり共有されなかったりします。
   </div>
 
   <div class="box">
-    <input type="text" id="titleInput" placeholder="動画タイトルを入力（空でもOK）" />
+    <h2>端末から動画を保存</h2>
+    <input type="text" id="localTitleInput" placeholder="動画タイトル。空でもOK" />
     <input type="file" id="videoInput" accept="video/*" />
-    <button onclick="saveVideo()">動画を保存</button>
+    <button onclick="saveLocalVideo()">端末の動画を保存</button>
+    <div id="localStatus" class="status"></div>
+  </div>
+
+  <div class="box">
+    <h2>URLから動画を保存</h2>
+    <div class="note">
+      使えるのは、基本的に <strong>.mp4 / .webm / .mov</strong> などの直リンク動画です。<br>
+      YouTube（ユーチューブ）、TikTok（ティックトック）、Instagram（インスタグラム）、X（エックス）などは基本的に対象外です。
+    </div>
+
+    <input type="text" id="urlTitleInput" placeholder="動画タイトル。空でもOK" />
+    <input type="url" id="urlInput" placeholder="https://example.com/video.mp4" />
+    <button onclick="saveVideoFromUrl()">URLの動画を保存</button>
+    <div id="urlStatus" class="status"></div>
+  </div>
+
+  <div class="box">
+    <h2>保存済み動画</h2>
+    <button class="warning" onclick="loadVideos()">一覧を更新</button>
+    <button class="delete" onclick="deleteAllVideos()">保存済み動画を全削除</button>
   </div>
 
   <div id="videoList"></div>
@@ -117,92 +188,213 @@
   <script>
     const DB_NAME = "personal_video_box";
     const STORE_NAME = "videos";
-    let db;
+    let db = null;
+
+    function setStatus(id, message) {
+      document.getElementById(id).textContent = message;
+    }
 
     function openDB() {
       return new Promise((resolve, reject) => {
         const request = indexedDB.open(DB_NAME, 1);
 
-        request.onupgradeneeded = (event) => {
-          db = event.target.result;
-          if (!db.objectStoreNames.contains(STORE_NAME)) {
-            db.createObjectStore(STORE_NAME, { keyPath: "id", autoIncrement: true });
+        request.onupgradeneeded = function(event) {
+          const database = event.target.result;
+
+          if (!database.objectStoreNames.contains(STORE_NAME)) {
+            database.createObjectStore(STORE_NAME, {
+              keyPath: "id",
+              autoIncrement: true
+            });
           }
         };
 
-        request.onsuccess = (event) => {
+        request.onsuccess = function(event) {
           db = event.target.result;
           resolve(db);
         };
 
-        request.onerror = () => {
-          reject("データベースを開けませんでした");
+        request.onerror = function() {
+          reject(new Error("IndexedDBを開けませんでした"));
         };
       });
     }
 
-    async function saveVideo() {
-      const fileInput = document.getElementById("videoInput");
-      const titleInput = document.getElementById("titleInput");
+    function addVideoToDB(videoData) {
+      return new Promise((resolve, reject) => {
+        if (!db) {
+          reject(new Error("データベースが準備できていません"));
+          return;
+        }
 
+        const transaction = db.transaction(STORE_NAME, "readwrite");
+        const store = transaction.objectStore(STORE_NAME);
+
+        store.add(videoData);
+
+        transaction.oncomplete = function() {
+          resolve();
+        };
+
+        transaction.onerror = function() {
+          reject(new Error("保存に失敗しました"));
+        };
+      });
+    }
+
+    async function saveLocalVideo() {
+      const fileInput = document.getElementById("videoInput");
+      const titleInput = document.getElementById("localTitleInput");
       const file = fileInput.files[0];
 
+      setStatus("localStatus", "");
+
       if (!file) {
-        alert("動画ファイルを選んでください");
+        setStatus("localStatus", "動画ファイルを選んでください。");
         return;
       }
 
-      const videoData = {
-        title: titleInput.value.trim() || file.name,
-        fileName: file.name,
-        type: file.type,
-        size: file.size,
-        createdAt: new Date().toLocaleString(),
-        blob: file
-      };
+      if (!file.type.startsWith("video/")) {
+        setStatus("localStatus", "選ばれたファイルが動画ではない可能性があります。");
+        return;
+      }
 
-      const transaction = db.transaction(STORE_NAME, "readwrite");
-      const store = transaction.objectStore(STORE_NAME);
-      store.add(videoData);
+      try {
+        const videoData = {
+          title: titleInput.value.trim() || file.name,
+          fileName: file.name,
+          type: file.type,
+          size: file.size,
+          createdAt: new Date().toLocaleString(),
+          sourceType: "local",
+          sourceUrl: "",
+          blob: file
+        };
 
-      transaction.oncomplete = () => {
+        await addVideoToDB(videoData);
+
         titleInput.value = "";
         fileInput.value = "";
-        loadVideos();
-      };
 
-      transaction.onerror = () => {
-        alert("保存に失敗しました。動画が大きすぎる可能性があります。");
-      };
+        setStatus("localStatus", "保存しました。");
+        loadVideos();
+
+      } catch (error) {
+        setStatus("localStatus", "保存に失敗しました。動画が大きすぎる、またはブラウザ容量制限の可能性があります。");
+        console.error(error);
+      }
+    }
+
+    async function saveVideoFromUrl() {
+      const urlInput = document.getElementById("urlInput");
+      const titleInput = document.getElementById("urlTitleInput");
+      const url = urlInput.value.trim();
+
+      setStatus("urlStatus", "");
+
+      if (!url) {
+        setStatus("urlStatus", "動画URLを入力してください。");
+        return;
+      }
+
+      if (!url.startsWith("http://") && !url.startsWith("https://")) {
+        setStatus("urlStatus", "URLは http:// または https:// から始めてください。");
+        return;
+      }
+
+      setStatus("urlStatus", "取得中です。動画が大きい場合、少し時間がかかります。");
+
+      try {
+        const response = await fetch(url);
+
+        if (!response.ok) {
+          throw new Error("HTTPエラー: " + response.status);
+        }
+
+        const blob = await response.blob();
+
+        const contentType = blob.type || "";
+
+        if (!contentType.startsWith("video/")) {
+          const lowerUrl = url.toLowerCase();
+          const looksLikeVideo =
+            lowerUrl.includes(".mp4") ||
+            lowerUrl.includes(".webm") ||
+            lowerUrl.includes(".mov") ||
+            lowerUrl.includes(".m4v");
+
+          if (!looksLikeVideo) {
+            throw new Error("動画ファイルとして判定できませんでした");
+          }
+        }
+
+        const cleanUrl = url.split("?")[0];
+        const guessedName = cleanUrl.split("/").pop() || "external-video.mp4";
+
+        const videoData = {
+          title: titleInput.value.trim() || guessedName,
+          fileName: guessedName,
+          type: contentType || "video/mp4",
+          size: blob.size,
+          createdAt: new Date().toLocaleString(),
+          sourceType: "url",
+          sourceUrl: url,
+          blob: blob
+        };
+
+        await addVideoToDB(videoData);
+
+        titleInput.value = "";
+        urlInput.value = "";
+
+        setStatus("urlStatus", "保存しました。");
+        loadVideos();
+
+      } catch (error) {
+        setStatus(
+          "urlStatus",
+          "保存できませんでした。\n\n考えられる原因：\n・動画の直リンクではない\n・相手サイトがCORS制限している\n・YouTubeやSNS系の動画URLである\n・URLが間違っている\n・動画が大きすぎる"
+        );
+        console.error(error);
+      }
     }
 
     function loadVideos() {
       const list = document.getElementById("videoList");
       list.innerHTML = "";
 
+      if (!db) {
+        list.innerHTML = '<div class="empty">データベース準備中です。</div>';
+        return;
+      }
+
       const transaction = db.transaction(STORE_NAME, "readonly");
       const store = transaction.objectStore(STORE_NAME);
       const request = store.getAll();
 
-      request.onsuccess = () => {
+      request.onsuccess = function() {
         const videos = request.result.reverse();
 
         if (videos.length === 0) {
-          list.innerHTML = `<div class="note">まだ保存された動画はありません。</div>`;
+          list.innerHTML = '<div class="empty">まだ保存された動画はありません。</div>';
           return;
         }
 
-        videos.forEach(video => {
+        videos.forEach(function(video) {
           const url = URL.createObjectURL(video.blob);
           const sizeMB = (video.size / 1024 / 1024).toFixed(2);
 
           const card = document.createElement("div");
           card.className = "video-card";
 
+          const sourceLabel = video.sourceType === "url" ? "URL保存" : "端末保存";
+
           card.innerHTML = `
-            <strong>${escapeHtml(video.title)}</strong>
+            <div class="video-title">${escapeHtml(video.title)}</div>
             <div class="meta">
-              ${escapeHtml(video.fileName)} / ${sizeMB} MB / ${video.createdAt}
+              ${escapeHtml(video.fileName)}<br>
+              ${sizeMB} MB / ${escapeHtml(video.createdAt)} / ${sourceLabel}
+              ${video.sourceUrl ? "<br>元URL: " + escapeHtml(video.sourceUrl) : ""}
             </div>
 
             <video controls src="${url}"></video>
@@ -216,16 +408,42 @@
           list.appendChild(card);
         });
       };
+
+      request.onerror = function() {
+        list.innerHTML = '<div class="empty">動画一覧の読み込みに失敗しました。</div>';
+      };
     }
 
     function deleteVideo(id) {
-      if (!confirm("この動画を削除しますか？")) return;
+      const ok = confirm("この動画を削除しますか？");
+
+      if (!ok) {
+        return;
+      }
 
       const transaction = db.transaction(STORE_NAME, "readwrite");
       const store = transaction.objectStore(STORE_NAME);
+
       store.delete(id);
 
-      transaction.oncomplete = () => {
+      transaction.oncomplete = function() {
+        loadVideos();
+      };
+    }
+
+    function deleteAllVideos() {
+      const ok = confirm("保存済み動画をすべて削除しますか？");
+
+      if (!ok) {
+        return;
+      }
+
+      const transaction = db.transaction(STORE_NAME, "readwrite");
+      const store = transaction.objectStore(STORE_NAME);
+
+      store.clear();
+
+      transaction.oncomplete = function() {
         loadVideos();
       };
     }
@@ -235,17 +453,24 @@
       const store = transaction.objectStore(STORE_NAME);
       const request = store.get(id);
 
-      request.onsuccess = () => {
+      request.onsuccess = function() {
         const video = request.result;
-        if (!video) return;
+
+        if (!video) {
+          alert("動画が見つかりませんでした。");
+          return;
+        }
 
         const url = URL.createObjectURL(video.blob);
         const a = document.createElement("a");
+
         a.href = url;
         a.download = video.fileName || "video.mp4";
+
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
+
         URL.revokeObjectURL(url);
       };
     }
@@ -259,7 +484,15 @@
         .replaceAll("'", "&#039;");
     }
 
-    openDB().then(loadVideos);
+    openDB()
+      .then(function() {
+        loadVideos();
+      })
+      .catch(function(error) {
+        document.getElementById("videoList").innerHTML =
+          '<div class="empty">データベースを開けませんでした。ブラウザ設定を確認してください。</div>';
+        console.error(error);
+      });
   </script>
 
 </body>
