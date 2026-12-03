@@ -21,6 +21,9 @@ python3 demo.py
 | `pnplab/methods.py` | 差し込める案：普通のソルバー（打ち切りつき）、部品A〜JのDPLL、偶奇を拾う案（戻す→拾う→掃き出し） |
 | `pnplab/runner.py` | 回す・照合する・報告書（Markdown）を出す |
 | `pnplab/jenga.py` | 自動ジェンガ（発案：所長）：崩れなければ外す、崩れたら戻して固定 |
+| `pnplab/easy.py` | 簡単さエンジン（逆方向探索）：2-SAT・Horn・XOR・マッチングの部品を後戻りなしで組み合わせる |
+| `experiments/` | 研究ごとの実験スクリプトと実出力 |
+| `CHANGELOG.md` | 変更履歴 |
 | `adversary/` | 意地悪役（悪魔ちゃんなど）が作った初見問題を置く場所 |
 | `legacy/` | これまでの実験コード（Notion に載せたものと同じ） |
 | `demo_output.txt` | demo.py の実出力 |

@@ -86,3 +86,49 @@ def small_shelf():
     out += [random3(30, 4.26, s) for s in range(3)]
     out += [tseitin(v, 1) for v in (8, 12, 16)]
     return out
+
+
+# ---------- 簡単な族と、その突然変異（逆方向探索） ----------
+def _lit(v, rng): return v if rng.random() < .5 else -v
+
+def random2(n, ratio, seed):
+    rng = random.Random(seed)
+    F = [frozenset(_lit(v, rng) for v in rng.sample(range(1, n + 1), 2)) for _ in range(round(ratio * n))]
+    return (f"2-SAT n={n} 密度{ratio} 種{seed}", F, n, {"family": "2sat"})
+
+def random_horn(n, ratio, seed, nonhorn=0.0):
+    """幅1〜3の節。単位節は正（事実）、それ以外は正リテラル1個以下（規則・禁止）。
+    nonhorn の割合だけ、正リテラル2個の節（Horn でない節）に変える＝突然変異。"""
+    rng = random.Random(seed); F = []
+    for _ in range(round(ratio * n)):
+        w = rng.choice((1, 2, 2, 3, 3, 3)); vs = rng.sample(range(1, n + 1), w)
+        if w == 1: F.append(frozenset({vs[0]})); continue
+        if rng.random() < nonhorn: F.append(frozenset([vs[0], vs[1]] + [-v for v in vs[2:]])); continue
+        head = rng.random() < 0.7
+        F.append(frozenset(([vs[0]] if head else [-vs[0]]) + [-v for v in vs[1:]]))
+    return (f"Horn n={n} 密度{ratio} 種{seed} 非Horn{nonhorn}", F, n, {"family": "horn"})
+
+def random_xorsat(n, ratio, seed, orfrac=0.0):
+    """3変数の偶奇式を ratio*n 本（CNF で各4節）。orfrac の割合だけ、偶奇式の代わりに普通の3節を置く＝突然変異。"""
+    rng = random.Random(seed); F = []
+    for _ in range(round(ratio * n)):
+        vs = rng.sample(range(1, n + 1), 3)
+        if rng.random() < orfrac: F.append(frozenset(_lit(v, rng) for v in vs))
+        else: F += xor_cnf(tuple(vs), rng.randint(0, 1))
+    return (f"XOR-SAT n={n} 密度{ratio} 種{seed} 普通節{orfrac}", F, n, {"family": "xorsat"})
+
+def two_plus_p(n, ratio, p, seed):
+    """(2+p)-SAT：節の割合 p を3節、残りを2節にする（Monasson ら）。p=0 が 2-SAT。"""
+    rng = random.Random(seed); F = []
+    for _ in range(round(ratio * n)):
+        w = 3 if rng.random() < p else 2
+        F.append(frozenset(_lit(v, rng) for v in rng.sample(range(1, n + 1), w)))
+    return (f"(2+p)-SAT n={n} 密度{ratio} p={p} 種{seed}", F, n, {"family": "2+p"})
+
+def php_mut(holes, drop=0, noise=0, seed=0):
+    """鳩の巣の突然変異：「2羽同時は禁止」の節を drop 本抜く／ランダムな3節を noise 本足す"""
+    name, F, n, info = php(holes); rng = random.Random(seed)
+    neg = [c for c in F if all(l < 0 for l in c)]
+    for c in rng.sample(neg, drop): F.remove(c)
+    F += [frozenset(_lit(v, rng) for v in rng.sample(range(1, n + 1), 3)) for _ in range(noise)]
+    return (f"{name} 禁止節-{drop} 雑音+{noise}", F, n, {"family": "php"})
