@@ -1,5 +1,9 @@
 # 変更履歴
 
+## 2026-12-04（ルミ）候補①「難しい式に隠れた簡単さの量」
+- 追加 `experiments/hidden_easy.py`（登録ページの条件どおり）と実出力。エンジンは変更なし（ハッシュ 6a8e67e5…）。
+- 追加 `adversary/` の A2・A4（悪魔ちゃん作）、点検の記録 `adversary/calibration_output.txt`。
+
 ## 2026-12-04（ルミ）MIRAI-INTERFERENCE-01（提案：みらい）
 - `pnplab/easy.py`：engine に trace 引数を追加（記録だけ。動きは変えない）。
   変更前のハッシュ 182c2c57…d9deb672cd、変更後 6a8e67e5…7f4040d4e3。
