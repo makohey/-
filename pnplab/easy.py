@@ -154,10 +154,27 @@ def scc(adj):
     return comp
 
 
-def engine(on=ALL, order="false-first"):
+def _rank(eqs):
+    rows = []
+    for vs, r in eqs:
+        m = 0
+        for v in vs: m |= 1 << v
+        for p in rows:
+            if m ^ p < m: m ^= p
+        if m: rows.append(m); rows.sort(reverse=True)
+    return len(rows)
+
+
+def engine(on=ALL, order="false-first", trace=None):
+    """trace に dict を渡すと、動き方を変えずに部品ごとの記録を残す（干渉の診断用）。
+    trace["shared"] に共有変数の集合を入れておくと、共有変数がからむかどうかも数える。"""
     on = set(on)
 
+    def T(key, k=1):
+        if trace is not None: trace[key] = trace.get(key, 0) + k
+
     def run(F0, n, cost):
+        shared = trace.get("shared", set()) if trace is not None else set()
         F = [frozenset(c) for c in F0]
         fixed = {}; guessed = [False]
         def UNSAT(why):
@@ -179,7 +196,9 @@ def engine(on=ALL, order="false-first"):
                         sol = finish({v: d for v in range(1, n + 1)})
                         if sol: return "SAT", sol
             if "R" in on:
+                T("呼出:R")
                 fl = horn_flip(F, cost)
+                T("R:付け替え不可" if fl is None else "R:付け替え可")
                 if fl is not None:
                     G = [frozenset(-l if fl.get(abs(l)) else l for l in c) for c in F]
                     val = propagate(G, {}, cost)
@@ -187,14 +206,21 @@ def engine(on=ALL, order="false-first"):
                     sol = finish({v: (not val.get(v, False)) if fl[v] else val.get(v, False) for v in fl})
                     if sol: return "SAT", sol
             if "X" in on:
+                T("呼出:X")
                 G = peel(F, cost)
                 if frozenset() in G: return UNSAT("戻す操作（解消法）で空節")
                 eqs = read_parities(G, cost)
+                if trace is not None and eqs:
+                    trace["X:行数"] = len(eqs); trace["X:階数"] = _rank(eqs)
                 if eqs:
                     st, x = gf2(eqs, n, cost)
-                    if st == "矛盾": return UNSAT("残りの式の偶奇が 0=1")
+                    if st == "矛盾": T("X:矛盾"); return UNSAT("残りの式の偶奇が 0=1")
                     sol = finish({v: bool(x[v - 1]) for v in range(1, n + 1)})
                     if sol: return "SAT", sol
+                    if trace is not None:
+                        cand = tuple(1 if (fixed[v] if v in fixed else x[v - 1]) else 0 for v in range(1, n + 1))
+                        bad = [c for c in F0 if not any((cand[abs(l) - 1] == 1) == (l > 0) for l in c)]
+                        T("X:候補が満たさない節", len(bad)); T("X:そのうち共有変数を含む節", sum(1 for c in bad if any(abs(l) in shared for l in c)))
             if "M" in on and matching_unsat(F, cost):
                 return UNSAT("鳩と巣の最大マッチングが鳩の数に足りない")
             tries = (False, True) if order == "false-first" else (True, False)
@@ -202,8 +228,17 @@ def engine(on=ALL, order="false-first"):
                 if not any(abs(l) == x for c in F for l in c): continue
                 res = {b: propagate(F, {x: b}, cost, use_U="U" in on) for b in tries}
                 if "A" in on:
+                    T("呼出:A")
                     b = next((b for b in tries if res[b] is not None and is_autarky(F, res[b], {})), None)
+                    if b is None and trace is not None:
+                        for bb in tries:
+                            if res[bb] is None: continue
+                            T("A:確定拒否")
+                            new = set(res[bb])
+                            hurt = [c for c in F if any(abs(l) in new for l in c) and not any(res[bb].get(abs(l)) == (l > 0) for l in c)]
+                            if any(any(abs(l) in shared for l in c) for c in hurt): T("A:拒否の残り節に共有変数")
                     if b is not None:
+                        T("A:確定"); T("A:消した節", sum(1 for c in F if any(res[b].get(abs(l)) == (l > 0) for l in c if abs(l) in res[b])))
                         fixed.update(res[b]); F = simplify(F, res[b]); progress = True
                         if any(len(c) == 0 for c in F): return UNSAT("空節")
                         continue
@@ -212,6 +247,7 @@ def engine(on=ALL, order="false-first"):
                 if "F" in on:
                     b = next((b for b in tries if res[b] is None and res[not b] is not None), None)
                     if b is not None:
+                        T("F:強制した変数")
                         fixed[x] = not b; F = simplify(F, {x: not b}); progress = True
                         if any(len(c) == 0 for c in F): return UNSAT("空節")
             if not progress and "G" in on and F:
