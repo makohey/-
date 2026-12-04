@@ -1,0 +1,7 @@
+easy.py 6a8e67e5541b64dadc52bfd3ce0ece04180531e640ab1813c20c207f4040d4e3
+B1.cnf | Gなし:SAT | Gあり:SAT | ＋1変数:SAT | minisat:SAT
+B2.cnf | Gなし:UNSAT(残りの式の偶奇が 0=1) | Gあり:UNSAT(残りの式の偶奇が 0=1) | ＋1変数:UNSAT(残りの式の偶奇が 0=1) | minisat:UNSAT
+B3.cnf | Gなし:UNSAT(鳩と巣の最大マッチングが鳩の数に足りない) | Gあり:UNSAT(鳩と巣の最大マッチングが鳩の数に足りない) | ＋1変数:UNSAT(鳩と巣の最大マッチングが鳩の数に足りない) | minisat:UNSAT
+B4.cnf | Gなし:未決(残り 16 節・5 変数で部品が止まった) | Gあり:未決(推測で置いた後に矛盾（x3 も ¬x3 も伝播で矛盾）) | ＋1変数:未決(1 変数を決めても止まった) | minisat:UNSAT
+B5.cnf | Gなし:未決(残り 16 節・8 変数で部品が止まった) | Gあり:SAT | ＋1変数:SAT | minisat:SAT
+B6.cnf | Gなし:SAT | Gあり:SAT | ＋1変数:SAT | minisat:SAT
