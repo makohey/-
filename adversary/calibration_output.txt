@@ -1,0 +1,13 @@
+easy.py 6a8e67e5541b64dadc52bfd3ce0ece04180531e640ab1813c20c207f4040d4e3
+15-D交差 14|25 b=0: 正解 SAT / エンジン SAT / ○
+15-D交差 14|25 b=1: 正解 UNSAT / エンジン UNSAT / ○
+悪魔ちゃんSAT 0段: 正解 SAT / エンジン 未決 / 未決
+悪魔ちゃんUNSAT 0段: 正解 UNSAT / エンジン 未決 / 未決
+悪魔ちゃんSAT 1段: 正解 SAT / エンジン 未決 / 未決
+悪魔ちゃんUNSAT 1段: 正解 UNSAT / エンジン 未決 / 未決
+悪魔ちゃんSAT 2段: 正解 SAT / エンジン 未決 / 未決
+悪魔ちゃんUNSAT 2段: 正解 UNSAT / エンジン 未決 / 未決
+鳩の巣 5羽4巣: 正解 UNSAT / エンジン UNSAT / ○
+2-SAT n=30 密度1.3 種0: 正解 SAT / エンジン SAT / ○
+2-SAT n=30 密度1.3 種2: 正解 SAT / エンジン SAT / ○
+誤判定 0
