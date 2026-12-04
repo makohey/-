@@ -1,19 +1,23 @@
-"""MIRAI-INTERFERENCE-01 v1.1 の本計測用ハーネス（実装：ルミ）。サタンちゃんの解禁条件に合わせた版。
+"""MIRAI-INTERFERENCE-01 v1.1 の本計測用ハーネス（実装：ルミ）。版 v1.1-r2（サタンちゃんの解禁前修正1・2を反映）。
 
-入力：作問担当（みらい）が作り、採点担当（サタンちゃん）が渡す問題ファイル。正解は入っていない。
-  problems/*.json  1問1ファイル。中身：
+入力：作問担当が作り、採点担当（サタンちゃん）が渡す問題ファイル。正解は入っていない。
+  problems/*.json  1問1ファイル：
     {"id": "中立なID", "n": 変数の数, "clauses": [[リテラル…], …],
-     "blocks": {"X": [[[変数…], 右辺], …], "H": [節の番号…], "shared": [共有変数…]}}
+     "blocks": {"X": [[[変数…], 右辺], …], "H": [節の番号（0始まり）…], "shared": [共有変数…]}}
   blocks は登録済みのブロック情報（構造既知の族）。腕 B・C だけが使う。腕 A・D は clauses だけを使う。
-出力：判定ログ（正解は含まない）。採点はサタンちゃんが鍵と照合して行う。
 
-サタンちゃんの解禁条件への対応
-  - 時間：全腕を trace なしで測る。部品の診断ログは別走行（--diag）。
-  - 1問・1腕で共通の30秒枠。腕の中で、構造の読み取り・変換・判定・解の復元・元の式での検証まで含める。
-    B・C（と A）が未決なら、残り時間で完全ソルバー（MiniSat）へ切り替える。切り替えの時間も同じ枠に入る。
-    「部品だけでの確定」と「切り替え込みの確定」を別々に記録する。
-  - 計測順を変えて5回以上。腕ごとにセット総時間の中央値を出す。
-  - SAT と言うときは、必ず元の式の全節で解を確かめる（正解は使わない）。
+修正1：30秒を腕全体で守る（r2）
+  - 1問・1腕ごとに絶対締切 deadline = 開始時刻 + 30秒 を1つだけ決める。
+  - 変換・エンジン・解の復元・元の式での検証・MiniSat の準備（節の投入）・MiniSat の探索・証人検査・切り替え、
+    すべてをこの締切の内側で行う。Python 部分は SIGALRM、MiniSat の探索は締切までの残り時間で interrupt。
+  - 腕が終わった時点で締切を越えていたら、途中で何が出ていても「時間切れ」にする（確定判定を返さない）。
+
+修正2：凍結ログだけで採点できるようにする（r2）
+  - 判定ログ（試行ごとに別ファイル）：id・腕・部品だけの判定・切り替え込みの判定・秒。
+  - 証人ログ（試行ごとに別ファイル）：SAT と言ったときの解（元の式で検査済み）。
+    元の式を満たさない解は「証人不適合」として、ただの未決と区別する。
+  - マニフェスト：版のハッシュ、入力セットのハッシュ、試行ごとの判定ログ・証人ログのハッシュ。
+  - 最大メモリと部品ログは、計時とは別の走行（--diag）。1問・1腕ずつ子プロセスで走らせ、os.wait4 で最大常駐量を取る。
 """
 import sys, os, json, glob, time, random, signal, hashlib, statistics as st, threading
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -21,10 +25,11 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from pnplab import easy, core
 from pnplab.core import satisfies
 from pysat.solvers import Solver
-import interference as I   # 変換（mix と同じ考え方）と腕 C の部品を使う
+import interference as I   # 腕 C の部品を使う
 
 BUDGET = 30.0
 HERE = os.path.dirname(os.path.abspath(__file__))
+DECIDED = ("SAT", "UNSAT")
 
 
 def file_hash(p): return hashlib.sha256(open(p, "rb").read()).hexdigest()
@@ -37,31 +42,45 @@ VERSION = {"easy.py": file_hash(os.path.join(HERE, "..", "pnplab", "easy.py")),
 
 class Timeout(Exception): pass
 def _alarm(s, f): raise Timeout
-signal.signal(signal.SIGALRM, _alarm)
 
 
-def with_budget(fn, seconds):
-    if seconds <= 0: return ("時間切れ", "枠なし")
-    signal.setitimer(signal.ITIMER_REAL, seconds)
-    try: return fn()
-    except Timeout: return ("時間切れ", "30秒枠")
-    finally: signal.setitimer(signal.ITIMER_REAL, 0)
+# 回帰試験のための遅延の差し込み口。本計測では空のまま（何もしない）。
+TEST_DELAY = {}
+def _delay(stage):
+    if stage in TEST_DELAY: time.sleep(TEST_DELAY[stage])
 
 
-def minisat(F, n, seconds):
-    if seconds <= 0: return ("時間切れ", "枠なし")
-    with Solver(name="minisat22", bootstrap_with=[sorted(c) for c in F]) as s:
-        timer = threading.Timer(seconds, s.interrupt); timer.start()
-        r = s.solve_limited(expect_interrupt=True); timer.cancel()
-        if r is None: return ("時間切れ", "30秒枠")
+def _check(deadline):
+    if time.perf_counter() >= deadline: raise Timeout
+
+
+def minisat(F, n, deadline):
+    """締切の内側で MiniSat。準備（節の投入）も探索も証人検査も締切に入る。"""
+    _delay("init")
+    s = Solver(name="minisat22", bootstrap_with=[sorted(c) for c in F])
+    try:
+        _check(deadline)
+        timer = threading.Timer(max(0.0, deadline - time.perf_counter()), s.interrupt); timer.start()
+        try:
+            _delay("solve")
+            r = s.solve_limited(expect_interrupt=True)
+        finally:
+            timer.cancel()
+        _check(deadline)
+        if r is None: raise Timeout
         if r:
             m = set(s.get_model()); sol = tuple(1 if v in m else 0 for v in range(1, n + 1))
-            return ("SAT", sol) if satisfies(F, sol) else ("未決", "解が元の式を満たさない")
-        return ("UNSAT", "minisat")
+            _delay("verify")
+            ok = satisfies(F, sol); _check(deadline)
+            return ("SAT", sol) if ok else ("証人不適合", sol)
+        return ("UNSAT", None)
+    finally:
+        s.delete()
 
 
 def transform(P):
     """共有変数 s の H 側の出現を新変数 t に置き換え、(¬s∨t)(s∨¬t) を足す（みらいの変換）"""
+    _delay("transform")
     n = P["n"]; F = [frozenset(c) for c in P["clauses"]]; Hidx = set(P["blocks"]["H"])
     shared = sorted(P["blocks"]["shared"]); tmap = {s: n + j + 1 for j, s in enumerate(shared)}
     F1 = []; Ht = []
@@ -74,66 +93,123 @@ def transform(P):
     return dict(F0=F, n0=n, F1=F1, n1=n + len(shared), X=X, Ht=Ht, tmap=tmap)
 
 
-def run_arm(arm, P):
-    """1問・1腕。共通の30秒枠。返り値：(部品だけの判定, 切り替え込みの判定, 秒)"""
-    t0 = time.perf_counter(); n = P["n"]; F = [frozenset(c) for c in P["clauses"]]
-    left = lambda: BUDGET - (time.perf_counter() - t0)
-    G = arm.endswith("G")
-    if arm.startswith("D"):
-        r = minisat(F, n, left()); return r[0], r[0], time.perf_counter() - t0
+def _own(arm, P, F, n, deadline):
+    """部品だけでの判定。返り値 (判定, 証人)"""
+    G = arm.endswith("G"); on = easy.ALL if G else easy.ALL - {"G"}
     if arm.startswith("A"):
-        on = easy.ALL if G else easy.ALL - {"G"}
-        r = with_budget(lambda: easy.engine(on)(F, n, core.Cost()), left())
+        r = easy.engine(on)(F, n, core.Cost())
     else:
         d = transform(P)
-        if arm.startswith("B"):
-            on = easy.ALL if G else easy.ALL - {"G"}
-            r = with_budget(lambda: easy.engine(on)(d["F1"], d["n1"], core.Cost()), left())
+        r = easy.engine(on)(d["F1"], d["n1"], core.Cost()) if arm.startswith("B") else I.arm_C(d)
+    _check(deadline)
+    if r[0] == "SAT":                                 # 解の復元（t を消す）と元の式での検証
+        sol = tuple(r[1][:n]); _delay("verify")
+        ok = satisfies(F, sol); _check(deadline)
+        return ("SAT", sol) if ok else ("証人不適合", sol)
+    if r[0] == "UNSAT": return ("UNSAT", None)
+    return ("未決", None)
+
+
+def run_arm(arm, P, budget=None):
+    """1問・1腕。絶対締切1つ。返り値 dict(own, fb, sec, wit_own, wit_fb)"""
+    budget = BUDGET if budget is None else budget
+    n = P["n"]; F = [frozenset(c) for c in P["clauses"]]
+    out = {"own": "時間切れ", "fb": "時間切れ", "wit_own": None, "wit_fb": None}
+    old = signal.signal(signal.SIGALRM, _alarm)
+    t0 = time.perf_counter(); deadline = t0 + budget
+    signal.setitimer(signal.ITIMER_REAL, budget)
+    try:
+        if arm.startswith("D"):
+            r = minisat(F, n, deadline)
+            out.update(own=r[0], fb=r[0], wit_own=r[1], wit_fb=r[1])
         else:
-            r = with_budget(lambda: I.arm_C(d), left())
-        if r[0] == "SAT":                         # 解の復元：t を消して元の式で確かめる
-            sol = tuple(r[1][:n]); r = ("SAT", sol) if satisfies(F, sol) else ("未決", "復元した解が元の式を満たさない")
-    if r[0] == "SAT" and not satisfies(F, r[1]): r = ("未決", "解が元の式を満たさない")
-    own = r[0]
-    if own in ("SAT", "UNSAT"): return own, own, time.perf_counter() - t0
-    fb = minisat(F, n, left())                    # 未決 → 残り時間で完全ソルバーへ切り替え
-    return own, fb[0], time.perf_counter() - t0
+            r = _own(arm, P, F, n, deadline)
+            out.update(own=r[0], wit_own=r[1])
+            if r[0] in DECIDED:
+                out.update(fb=r[0], wit_fb=r[1])
+            else:                                     # 未決・証人不適合 → 同じ締切の残りで完全ソルバーへ
+                _delay("fallback")
+                fb = minisat(F, n, deadline)
+                out.update(fb=fb[0], wit_fb=fb[1])
+    except Timeout:
+        pass                                          # 途中まで出た判定は out に残る。未到達の段は「時間切れ」
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, old)
+    out["sec"] = time.perf_counter() - t0
+    if out["sec"] > budget:                           # 締切を越えたら確定判定を返さない
+        out.update(own="時間切れ" if out["own"] in DECIDED else out["own"], fb="時間切れ", wit_own=None, wit_fb=None)
+    return out
 
 
 ARMS = ["A", "AG", "B", "BG", "C", "D"]
+
+
+def set_hash(files):
+    h = hashlib.sha256()
+    for p in sorted(files): h.update(f"{os.path.basename(p)}:{file_hash(p)}\n".encode())
+    return h.hexdigest()
+
+
+def bits(sol): return None if sol is None else "".join(map(str, sol))
+
+
+def diag(probs, outdir):
+    """計時と別の走行：最大メモリ（子プロセスごと）と部品ログ。時間は採点に使わない。"""
+    rows = []
+    for P in probs:
+        for arm in ARMS:
+            pid = os.fork()
+            if pid == 0:
+                try: run_arm(arm, P)
+                finally: os._exit(0)
+            _, status, ru = os.wait4(pid, 0)
+            rows.append({"id": P["id"], "arm": arm, "max_rss_kb": ru.ru_maxrss, "exit": status})
+        tr = {"shared": set(P["blocks"]["shared"])}
+        easy.engine(easy.ALL - {"G"}, trace=tr)([frozenset(c) for c in P["clauses"]], P["n"], core.Cost())
+        tr["shared"] = len(tr["shared"])
+        rows.append({"id": P["id"], "arm": "A-trace", "trace": tr})
+    p = os.path.join(outdir, "diag.jsonl")
+    with open(p, "w") as f:
+        for r in rows: f.write(json.dumps(r, ensure_ascii=False) + "\n")
+    return p
 
 
 def main():
     import argparse
     ap = argparse.ArgumentParser()
     ap.add_argument("problem_dir"); ap.add_argument("--runs", type=int, default=5); ap.add_argument("--seed", type=int, default=20261204)
-    ap.add_argument("--out", default=os.path.join(HERE, "v11_log.jsonl")); ap.add_argument("--diag", action="store_true")
+    ap.add_argument("--outdir", default=os.path.join(HERE, "v11_out")); ap.add_argument("--diag", action="store_true")
     a = ap.parse_args()
-    probs = [json.load(open(p)) for p in sorted(glob.glob(os.path.join(a.problem_dir, "*.json")))]
+    files = sorted(glob.glob(os.path.join(a.problem_dir, "*.json")))
+    probs = [json.load(open(p)) for p in files]
+    os.makedirs(a.outdir, exist_ok=True)
+    manifest = {"version": VERSION, "budget": BUDGET, "runs": a.runs, "order_seed": a.seed,
+                "input_set_sha256": set_hash(files), "n_problems": len(probs), "logs": []}
     print("凍結した版：", json.dumps(VERSION, ensure_ascii=False), flush=True)
-    print(f"問題 {len(probs)} 問、走行 {a.runs} 回", flush=True)
-    out = open(a.out, "w")
-    out.write(json.dumps({"version": VERSION, "budget": BUDGET, "runs": a.runs}, ensure_ascii=False) + "\n")
-    rng = random.Random(a.seed)
-    totals = {arm: [] for arm in ARMS}
+    print(f"問題 {len(probs)} 問（入力セット {manifest['input_set_sha256'][:12]}…）、走行 {a.runs} 回", flush=True)
+    rng = random.Random(a.seed); totals = {arm: [] for arm in ARMS}
     for run in range(a.runs):
-        jobs = [(arm, i) for arm in ARMS for i in range(len(probs))]; rng.shuffle(jobs)     # 計測順を毎回変える
+        jobs = [(arm, i) for arm in ARMS for i in range(len(probs))]; rng.shuffle(jobs)   # 計測順を毎回変える
         tsum = {arm: 0.0 for arm in ARMS}
-        for arm, i in jobs:
-            own, fb, sec = run_arm(arm, probs[i]); tsum[arm] += sec
-            out.write(json.dumps({"run": run, "arm": arm, "id": probs[i]["id"], "own": own, "with_fallback": fb, "sec": sec}, ensure_ascii=False) + "\n")
+        lp = os.path.join(a.outdir, f"run{run}_judgments.jsonl"); wp = os.path.join(a.outdir, f"run{run}_witnesses.jsonl")
+        with open(lp, "w") as lf, open(wp, "w") as wf:
+            for arm, i in jobs:
+                P = probs[i]; r = run_arm(arm, P); tsum[arm] += r["sec"]
+                lf.write(json.dumps({"run": run, "arm": arm, "id": P["id"], "own": r["own"], "with_fallback": r["fb"], "sec": r["sec"]}, ensure_ascii=False) + "\n")
+                if r["wit_own"] is not None or r["wit_fb"] is not None:
+                    wf.write(json.dumps({"run": run, "arm": arm, "id": P["id"], "own": r["own"], "witness_own": bits(r["wit_own"]),
+                                         "with_fallback": r["fb"], "witness_fallback": bits(r["wit_fb"])}, ensure_ascii=False) + "\n")
+        manifest["logs"].append({"run": run, "judgments": os.path.basename(lp), "judgments_sha256": file_hash(lp),
+                                 "witnesses": os.path.basename(wp), "witnesses_sha256": file_hash(wp), "set_total_sec": tsum})
         for arm in ARMS: totals[arm].append(tsum[arm])
         print(f"走行 {run+1} 完了：" + "、".join(f"{arm} {tsum[arm]:.2f}秒" for arm in ARMS), flush=True)
-    out.write(json.dumps({"set_total_median": {arm: st.median(v) for arm, v in totals.items()}}, ensure_ascii=False) + "\n")
-    out.close()
-    print("セット総時間の中央値：", {arm: round(st.median(v), 3) for arm, v in totals.items()})
-    if a.diag:                                  # 診断は別走行（時間は測らない）
-        dout = open(a.out.replace(".jsonl", "_diag.jsonl"), "w")
-        for P in probs:
-            tr = {"shared": set(P["blocks"]["shared"])}
-            easy.engine(easy.ALL - {"G"}, trace=tr)([frozenset(c) for c in P["clauses"]], P["n"], core.Cost())
-            tr["shared"] = len(tr["shared"]); dout.write(json.dumps({"id": P["id"], "trace": tr}, ensure_ascii=False) + "\n")
-        dout.close()
+    manifest["set_total_median_sec"] = {arm: st.median(v) for arm, v in totals.items()}
+    if a.diag:
+        dp = diag(probs, a.outdir); manifest["diag"] = {"file": os.path.basename(dp), "sha256": file_hash(dp)}
+    with open(os.path.join(a.outdir, "manifest.json"), "w") as f: json.dump(manifest, f, ensure_ascii=False, indent=1)
+    print("セット総時間の中央値：", {arm: round(v, 3) for arm, v in manifest["set_total_median_sec"].items()})
+    print("マニフェスト：", os.path.join(a.outdir, "manifest.json"))
 
 
 if __name__ == "__main__":
