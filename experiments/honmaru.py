@@ -105,3 +105,63 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+# ===== 3. 精査（悪魔ちゃん）を受けた追加：定理A の届く範囲 κ(t) =====
+# κ(t) = |T|≤t（T∋c、両系とも無矛盾）の観測で、条件 (iii) が崩れる最小の |S|。|S|<κ(t) なら (t,|S|) 観測では見分けられない。
+# 片方が矛盾する T（例：Tseitin で T=全部）は S=∅ で割れるので、別に「大域の観測が要る t」として記録する。
+def kappa(n, cons, c, tmax):
+    others = [i for i in range(len(cons)) if i != c]
+    best = {}
+    for k in range(min(tmax, len(cons)) ):
+        for Tset in itertools.combinations(others, k):
+            T = list(Tset) + [c]; t = len(T)
+            rows = [set(cons[i][0]) for i in T]
+            # 両系とも無矛盾か：c の行が T の他の行の和で書けなければ両方無矛盾（他の行は元の系が無矛盾なので無矛盾）
+            if not solvable([set(cons[i][0]) for i in Tset] or [set()], [0] * max(1, len(Tset)), list(range(n))):
+                continue
+            dep = solvable_rowspan([set(cons[i][0]) for i in Tset], set(cons[c][0]), n)
+            if dep:
+                best[t] = min(best.get(t, 99), 0); continue
+            for r in range(0, n + 1):
+                if best.get(t, 99) <= r: break
+                hit = False
+                for S in itertools.combinations(range(n), r):
+                    out = [v for v in range(n) if v not in S]
+                    if not solvable(rows, [1 if i == c else 0 for i in T], out): hit = True; break
+                if hit: best[t] = min(best.get(t, 99), r); break
+    out = {}; cur = 99
+    for t in sorted(best):
+        cur = min(cur, best[t]); out[t] = cur
+    return out
+
+
+def solvable_rowspan(rows, target, n):
+    """target（変数集合）が rows の GF(2) 和で書けるか"""
+    basis = []
+    def vec(s): return sum(1 << v for v in s)
+    for r in rows:
+        x = vec(r)
+        for b in basis:
+            if x ^ b < x: x ^= b
+        if x: basis.append(x); basis.sort(reverse=True)
+    x = vec(target)
+    for b in basis:
+        if x ^ b < x: x ^= b
+    return x == 0
+
+
+def main3():
+    print("\n== 3. 定理A の届く範囲 κ(t)（精査を受けた追加） ==")
+    print("系 | 変えた式 c の台の大きさ | κ(t)：t=式の数の上限 → 見分けるのに要る最小の座標数")
+    cases = [("15-D 第2ラウンド", 5, [((0, 1, 2), 0), ((2, 3, 4), 0), ((0, 1, 3, 4), 0)], 2),
+             ("窓4系", 7, [((0, 1, 2, 3), 0), ((3, 4, 5, 6), 0), ((0, 1, 2, 4, 5, 6), 0)], 2)]
+    for v, sd in ((4, 1), (6, 2), (6, 5), (8, 3), (8, 4)):
+        n, cons = tseitin_cons(v, sd); cases.append((f"Tseitin 頂点{v} 種{sd}", n, cons, 0))
+    for name, n, cons, c in cases:
+        k = kappa(n, cons, c, len(cons))
+        print(f"{name} | {len(cons[c][0])} | " + "、".join(f"t≤{t}→{x}" for t, x in k.items()))
+
+
+if __name__ == "__main__":
+    main3()
