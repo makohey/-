@@ -1,4 +1,10 @@
-"""MIRAI-INTERFERENCE-01 v1.1 の本計測用ハーネス（実装：ルミ）。版 v1.1-r2（サタンちゃんの解禁前修正1・2を反映）。
+"""MIRAI-INTERFERENCE-01 v1.1 の本計測用ハーネス（実装：ルミ）。版 v1.1-r3。
+r2：サタンちゃんの解禁前修正1・2。
+r3：悪魔ちゃんの r2 精査の注記とサタンちゃんの接続点検を反映。
+  - 入力は問題フォルダの MANIFEST.json に列挙された問題だけを読む。件数・ファイルごと・集合のハッシュを照合し、合わなければ止まる。
+  - 式を内部形式に直す処理を時計の内側へ（全腕共通。1問・1腕の30秒枠に入る）。
+  - 版の凍結に pnplab/core.py を追加。リポジトリのコミット、Python と python-sat の版もマニフェストへ。
+  - 締切を越えたときの扱いをそろえた：確定判定も「証人不適合」も時間切れに落とし、証人は捨てる（未決は未決のまま）。
 
 入力：作問担当が作り、採点担当（サタンちゃん）が渡す問題ファイル。正解は入っていない。
   problems/*.json  1問1ファイル：
@@ -36,6 +42,7 @@ def file_hash(p): return hashlib.sha256(open(p, "rb").read()).hexdigest()
 
 
 VERSION = {"easy.py": file_hash(os.path.join(HERE, "..", "pnplab", "easy.py")),
+           "core.py": file_hash(os.path.join(HERE, "..", "pnplab", "core.py")),
            "interference.py": file_hash(os.path.join(HERE, "interference.py")),
            "interference_v11.py": file_hash(os.path.abspath(__file__))}
 
@@ -113,12 +120,14 @@ def _own(arm, P, F, n, deadline):
 def run_arm(arm, P, budget=None):
     """1問・1腕。絶対締切1つ。返り値 dict(own, fb, sec, wit_own, wit_fb)"""
     budget = BUDGET if budget is None else budget
-    n = P["n"]; F = [frozenset(c) for c in P["clauses"]]
+    n = P["n"]
     out = {"own": "時間切れ", "fb": "時間切れ", "wit_own": None, "wit_fb": None}
     old = signal.signal(signal.SIGALRM, _alarm)
     t0 = time.perf_counter(); deadline = t0 + budget
     signal.setitimer(signal.ITIMER_REAL, budget)
     try:
+        _delay("parse")
+        F = [frozenset(c) for c in P["clauses"]]       # r3：内部形式への変換も時計の内側
         if arm.startswith("D"):
             r = minisat(F, n, deadline)
             out.update(own=r[0], fb=r[0], wit_own=r[1], wit_fb=r[1])
@@ -137,8 +146,8 @@ def run_arm(arm, P, budget=None):
         signal.setitimer(signal.ITIMER_REAL, 0)
         signal.signal(signal.SIGALRM, old)
     out["sec"] = time.perf_counter() - t0
-    if out["sec"] > budget:                           # 締切を越えたら確定判定を返さない
-        out.update(own="時間切れ" if out["own"] in DECIDED else out["own"], fb="時間切れ", wit_own=None, wit_fb=None)
+    if out["sec"] > budget:                           # 締切を越えたら確定判定も証人不適合も時間切れ、証人は捨てる
+        out.update(own="未決" if out["own"] == "未決" else "時間切れ", fb="時間切れ", wit_own=None, wit_fb=None)
     return out
 
 
@@ -175,17 +184,50 @@ def diag(probs, outdir):
     return p
 
 
+def load_set(problem_dir):
+    """MANIFEST.json に列挙された問題だけを読む。件数・ファイルごと・集合のハッシュを照合する"""
+    mp = os.path.join(problem_dir, "MANIFEST.json")
+    if not os.path.exists(mp): sys.exit(f"{mp} がない。作問スクリプトの出力フォルダを渡して。")
+    m = json.load(open(mp)); listed = sorted(m["files_sha256"])
+    files = [os.path.join(problem_dir, p) for p in listed]
+    for p in files:
+        if not os.path.exists(p): sys.exit(f"マニフェストにある {os.path.basename(p)} が見つからない。")
+        if file_hash(p) != m["files_sha256"][os.path.basename(p)]: sys.exit(f"{os.path.basename(p)} のハッシュがマニフェストと合わない。")
+    if len(files) != m["n_problems"]: sys.exit("件数がマニフェストと合わない。")
+    if set_hash(files) != m["problem_set_sha256"]: sys.exit("問題集全体のハッシュがマニフェストと合わない。")
+    extra = sorted(p for p in os.listdir(problem_dir) if p.endswith(".json") and p != "MANIFEST.json" and p not in m["files_sha256"])
+    probs = [json.load(open(p)) for p in files]
+    for P in probs:
+        if set(P) != {"id", "n", "clauses", "blocks"}: sys.exit(f"{P.get('id')} に想定外の項目がある（答えなどが混ざっていないか確認して）。")
+    return files, probs, m, extra
+
+
+def environment():
+    import platform, subprocess
+    try: commit = subprocess.run(["git", "-C", HERE, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    except Exception: commit = None
+    try:
+        dirty = subprocess.run(["git", "-C", HERE, "status", "--porcelain", "--", "experiments/interference_v11.py", "experiments/interference.py", "pnplab"],
+                               capture_output=True, text=True).stdout.strip() != ""
+    except Exception: dirty = None
+    try:
+        from importlib.metadata import version; pysat_v = version("python-sat")
+    except Exception: pysat_v = None
+    return {"repo_commit": commit, "repo_dirty_measured_files": dirty, "python": platform.python_version(), "python-sat": pysat_v}
+
+
 def main():
     import argparse
     ap = argparse.ArgumentParser()
     ap.add_argument("problem_dir"); ap.add_argument("--runs", type=int, default=5); ap.add_argument("--seed", type=int, default=20261204)
     ap.add_argument("--outdir", default=os.path.join(HERE, "v11_out")); ap.add_argument("--diag", action="store_true")
     a = ap.parse_args()
-    files = sorted(glob.glob(os.path.join(a.problem_dir, "*.json")))
-    probs = [json.load(open(p)) for p in files]
+    files, probs, inman, extra = load_set(a.problem_dir)
+    if extra: print("注意：マニフェストに無い .json は読まない：", "、".join(extra), flush=True)
     os.makedirs(a.outdir, exist_ok=True)
-    manifest = {"version": VERSION, "budget": BUDGET, "runs": a.runs, "order_seed": a.seed,
-                "input_set_sha256": set_hash(files), "n_problems": len(probs), "logs": []}
+    manifest = {"version": VERSION, "environment": environment(), "budget": BUDGET, "runs": a.runs, "order_seed": a.seed,
+                "input_set_sha256": set_hash(files), "input_manifest_sha256": file_hash(os.path.join(a.problem_dir, "MANIFEST.json")),
+                "n_problems": len(probs), "logs": []}
     print("凍結した版：", json.dumps(VERSION, ensure_ascii=False), flush=True)
     print(f"問題 {len(probs)} 問（入力セット {manifest['input_set_sha256'][:12]}…）、走行 {a.runs} 回", flush=True)
     rng = random.Random(a.seed); totals = {arm: [] for arm in ARMS}

@@ -5,6 +5,7 @@
 2. 本物の重い探索：鳩の巣 12羽11巣を締切 1 秒で D 腕に渡し、MiniSat の探索を締切で止められること（確定を返さない・2 秒以内に戻る）。
 3. 既知の小例：自己点検用の6問（本番と重ならない種）を全腕で回し、確定判定が全列挙の正解と一致し、SAT の証人が元の式を満たすこと。
    悪魔ちゃんの B1〜B6（ブロック情報なし）は A・AG・D 腕で同じ確認。
+r3 で追加：式の内部形式への変換の段、締切後の事後取り消し（確定・証人不適合とも）、鳩の巣試験の環境依存の扱い。
 使い方：python3 tests/test_v11_deadline.py <自己点検用の問題フォルダ>
 """
 import sys, os, json, glob, time
@@ -31,7 +32,7 @@ ok(V.run_arm("A", undecided)["own"] == "未決", f"A 腕が未決になる試験
 ok(own_sat is not None, "部品だけで SAT になる試験問題がある")
 
 # 1. 時間切れ試験
-cases = [("init", "D", probs[0]), ("solve", "D", probs[0]), ("verify", "D", own_sat if truth[own_sat["id"]] else probs[0]),
+cases = [("parse", "A", probs[0]), ("parse", "D", probs[0]), ("init", "D", probs[0]), ("solve", "D", probs[0]), ("verify", "D", own_sat if truth[own_sat["id"]] else probs[0]),
          ("verify", "A", own_sat), ("transform", "B", probs[0]), ("transform", "C", probs[0])]
 cases += [("fallback", "A", undecided), ("init", "A", undecided), ("solve", "A", undecided)]
 # 切り替え先が SAT を出す場合の証人検査：A 腕（G なし）が未決で解ありの B5（回帰用）
@@ -46,11 +47,34 @@ for stage, arm, P in cases:
     ok(r["fb"] == "時間切れ" and r["fb"] not in V.DECIDED and r["wit_fb"] is None and dt < 1.0,
        f"段「{stage}」腕 {arm}：切り替え込み={r['fb']}、部品だけ={r['own']}、{dt:.2f}秒")
 
-# 2. 本物の重い探索
+# 2. 本物の重い探索（環境依存を減らす：速い環境で解けてしまったら「試験不成立」として注意に回す。失敗にはしない）
 name, F, n, _ = shelf.php(11)
 Pphp = {"id": "php11", "n": n, "clauses": [sorted(c) for c in F], "blocks": {"X": [], "H": [], "shared": []}}
 t = time.perf_counter(); r = V.run_arm("D", Pphp, budget=1.0); dt = time.perf_counter() - t
-ok(r["fb"] == "時間切れ" and dt < 2.0, f"鳩の巣12羽11巣・D 腕・締切1秒：{r['fb']}、{dt:.2f}秒（MiniSat の探索を締切で止めた）")
+if r["fb"] == "UNSAT":
+    print(f"注意 鳩の巣12羽11巣が締切1秒内に解けた（{dt:.2f}秒）。この環境では探索停止の試験が成り立たない（ハーネスの欠陥ではない）")
+else:
+    ok(r["fb"] == "時間切れ" and dt < 2.0, f"鳩の巣12羽11巣・D 腕・締切1秒：{r['fb']}、{dt:.2f}秒（MiniSat の探索を締切で止めた）")
+ok(r["fb"] in ("時間切れ", "UNSAT"), "鳩の巣：SAT と言わない")
+
+# 2b. 事後の取り消し（r3）：割り込みと段の確認を無効にして、締切後に判定が出る状況を作る
+saved = (V._alarm, V._check, V.satisfies)
+try:
+    V._alarm = lambda s_, f_: None; V._check = lambda d: None
+    V.TEST_DELAY["verify"] = 0.7
+    r = V.run_arm("A", own_sat, budget=0.5)
+    ok(r["own"] == "時間切れ" and r["fb"] == "時間切れ" and r["wit_own"] is None and r["wit_fb"] is None,
+       f"締切後に出た SAT は取り消し：部品だけ={r['own']}、切り替え込み={r['fb']}、{r['sec']:.2f}秒")
+    V.satisfies = lambda F_, s_: False                       # 証人を必ず不適合にする模擬
+    r = V.run_arm("A", own_sat, budget=0.5)
+    ok(r["own"] == "時間切れ" and r["fb"] == "時間切れ" and r["wit_own"] is None,
+       f"締切後の「証人不適合」も時間切れにそろえる：部品だけ={r['own']}、{r['sec']:.2f}秒")
+    V.TEST_DELAY.clear()
+    r = V.run_arm("A", own_sat, budget=30)
+    ok(r["own"] == "証人不適合" and r["wit_own"] is not None and r["fb"] == "証人不適合",
+       f"締切内の「証人不適合」は未決と区別して証人を残す：部品だけ={r['own']}、切り替え込み={r['fb']}")
+finally:
+    V._alarm, V._check, V.satisfies = saved; V.TEST_DELAY.clear()
 
 # 3. 既知の小例で正しさ
 bad = 0; cnt = 0

@@ -6,6 +6,8 @@
 4. 同じ種なら同じ式が出る（再現性）。中立IDは毎回変わる。
 5. 埋まらない枠があると、問題集を書かずに終了コード 2 で止まる。採点用をリポジトリの中に置こうとすると止まる。
 6. 計測ハーネス interference_v11.py がそのまま読めて、6腕の確定判定に誤りがない（ダミーなので計測ではなく互換確認）。
+7.（r3）通し試験：作問の出力フォルダをそのまま計測版 main() に渡し、判定ログ・証人ログ・マニフェストだけから再集計して照合。
+   対照フォルダは別に回す。改ざん・混入・入れ子の出力先への反応。
 使い方：python3 tests/test_v11_gen.py
 """
 import sys, os, json, glob, subprocess, shutil, hashlib, itertools
@@ -93,6 +95,66 @@ for p in sorted(glob.glob("/tmp/tg1/problems/q*.json")):
         for key in ("own", "fb"):
             if rr[key] in V.DECIDED and rr[key] != ans[P["id"]]: bad += 1
 ok(bad == 0, f"計測ハーネスがそのまま読める（{n} 件）：確定判定の誤り {bad}")
+
+# 7. 通し試験（r3）：作問の出力フォルダをそのまま計測版の main() に渡し、ログだけから再集計する
+HAR = os.path.join(ROOT, "experiments", "interference_v11.py")
+def harness(pdir, outdir, *extra):
+    if os.path.exists(outdir): shutil.rmtree(outdir)
+    return subprocess.run([sys.executable, HAR, pdir, "--runs", "2", "--outdir", outdir, *extra], capture_output=True, text=True)
+
+def reaggregate(pdir, outdir, answers):
+    m = json.load(open(f"{outdir}/manifest.json")); inm = json.load(open(f"{pdir}/MANIFEST.json"))
+    probs = {json.load(open(os.path.join(pdir, f)))["id"]: json.load(open(os.path.join(pdir, f))) for f in inm["files_sha256"]}
+    errs = []
+    if m["input_set_sha256"] != inm["problem_set_sha256"]: errs.append("入力セットのハッシュ")
+    if m["n_problems"] != len(probs): errs.append("件数")
+    for k in ("core.py", "easy.py", "interference.py", "interference_v11.py"):
+        if k not in m["version"]: errs.append(f"版に {k} がない")
+    for k in ("repo_commit", "python", "python-sat"):
+        if not m["environment"].get(k): errs.append(f"環境に {k} がない")
+    wrong = 0
+    for L in m["logs"]:
+        jp, wp = f"{outdir}/{L['judgments']}", f"{outdir}/{L['witnesses']}"
+        if G.file_sha(jp) != L["judgments_sha256"] or G.file_sha(wp) != L["witnesses_sha256"]: errs.append("ログのハッシュ")
+        J = [json.loads(l) for l in open(jp)]; W = {(w["arm"], w["id"]): w for w in map(json.loads, open(wp))}
+        if len(J) != len(V.ARMS) * len(probs) or {(j["arm"], j["id"]) for j in J} != {(a_, i) for a_ in V.ARMS for i in probs}:
+            errs.append("判定ログの行がそろっていない")
+        tot = {a_: 0.0 for a_ in V.ARMS}
+        for j in J:
+            tot[j["arm"]] += j["sec"]
+            for key, wkey in (("own", "witness_own"), ("with_fallback", "witness_fallback")):
+                v = j[key]
+                if v in V.DECIDED and v != answers[j["id"]]: wrong += 1
+                if v == "SAT":
+                    w = W.get((j["arm"], j["id"]))
+                    F = [frozenset(c) for c in probs[j["id"]]["clauses"]]
+                    if w is None or w[wkey] is None or not G.satisfies(F, [int(b) for b in w[wkey]]): errs.append("SAT に証人がない／満たさない")
+        if any(abs(tot[a_] - L["set_total_sec"][a_]) > 1e-6 for a_ in V.ARMS): errs.append("総時間がログと合わない")
+    return errs, wrong, m
+
+r = harness("/tmp/tg1/problems", "/tmp/tg1/out", "--diag")
+ok(r.returncode == 0, "作問の出力フォルダ（MANIFEST.json・controls 入り）をそのまま main() に渡して完走")
+errs, wrong, m = reaggregate("/tmp/tg1/problems", "/tmp/tg1/out", {k["id"]: k["answer"] for k in main})
+ok(not errs, f"ログとマニフェストだけから再集計・照合（{m['n_problems']}問×{len(V.ARMS)}腕×{m['runs']}回）：不整合 {sorted(set(errs)) or 'なし'}")
+ok(wrong == 0, f"再集計した確定判定の誤り {wrong}")
+ok("diag" in m and G.file_sha(f"/tmp/tg1/out/{m['diag']['file']}") == m["diag"]["sha256"], "メモリと部品ログの別走行もマニフェストに記録")
+r = harness("/tmp/tg1/problems/controls", "/tmp/tg1/out_c")
+errs, wrong, m = reaggregate("/tmp/tg1/problems/controls", "/tmp/tg1/out_c", {k["id"]: k["answer"] for k in ctrl})
+ok(r.returncode == 0 and not errs and wrong == 0 and m["n_problems"] == len(ctrl), f"対照フォルダは別に回して別集計（{m['n_problems']}問）")
+
+# 改ざん・混入への反応
+shutil.copytree("/tmp/tg1/problems", "/tmp/tg1/tamper"); shutil.rmtree("/tmp/tg1/tamper/controls")
+victim = sorted(f for f in os.listdir("/tmp/tg1/tamper") if f.startswith("q"))[0]
+P = json.load(open(f"/tmp/tg1/tamper/{victim}")); P["clauses"] = P["clauses"][:-1]; json.dump(P, open(f"/tmp/tg1/tamper/{victim}", "w"))
+r = harness("/tmp/tg1/tamper", "/tmp/tg1/out_t")
+ok(r.returncode != 0 and "ハッシュ" in (r.stdout + r.stderr), "問題ファイルを書き換えると、計測版は走らずに止まる")
+shutil.rmtree("/tmp/tg1/tamper"); shutil.copytree("/tmp/tg1/problems", "/tmp/tg1/tamper"); shutil.rmtree("/tmp/tg1/tamper/controls")
+json.dump({"id": "qzz", "n": 1, "clauses": [[1]], "blocks": {"X": [], "H": [], "shared": []}}, open("/tmp/tg1/tamper/qzz.json", "w"))
+r = harness("/tmp/tg1/tamper", "/tmp/tg1/out_t")
+ok(r.returncode == 0 and "qzz.json" in r.stdout and json.load(open("/tmp/tg1/out_t/manifest.json"))["n_problems"] == len(main),
+   "マニフェストに無い .json が混ざっても読まずに知らせる")
+r = subprocess.run([sys.executable, GEN, "--dummy", "--problems", "/tmp/tg6/p", "--key", "/tmp/tg6/p/key"], capture_output=True, text=True)
+ok(r.returncode != 0 and not os.path.exists("/tmp/tg6"), "採点用を問題集の中に置こうとすると止まる（逆も同じ判定）")
 
 print("\n作問スクリプトの点検：", "全部通過" if not fails else f"{len(fails)} 件失敗")
 sys.exit(1 if fails else 0)

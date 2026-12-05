@@ -163,8 +163,9 @@ def main():
     if a.dummy_max_cand is not None and not a.dummy: sys.exit("--dummy-max-cand はダミー専用。本番の条件は変えられない。")
     if inside_repo(a.key):
         sys.exit("採点用の出力先がリポジトリの中にある。共有 GitHub に置かないため、リポジトリの外を指定して。")
-    if os.path.realpath(a.key) == os.path.realpath(a.problems):
-        sys.exit("問題集と採点用は別の場所にして。")
+    kp, pp = os.path.realpath(a.key), os.path.realpath(a.problems)
+    if kp == pp or kp.startswith(pp + os.sep) or pp.startswith(kp + os.sep):
+        sys.exit("問題集と採点用は、互いの中に入らない別々の場所にして。")
     for d in (a.problems, a.key):
         if os.path.exists(d) and os.listdir(d): sys.exit(f"{d} が空でない。上書きしないので、空のフォルダを指定して。")
         os.makedirs(d, exist_ok=True)
