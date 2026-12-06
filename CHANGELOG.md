@@ -1,5 +1,9 @@
 # 変更履歴
 
+## 2026-12-06（ルミ）みらいの自己反証・第二稿への対応
+- 追加 `experiments/mirai_direct_extra.py` と出力：自己反証 第5項の追加対照2つ（司令塔承認・別枠追試、主実験は変更なし）と、
+  MIRAI-DIRECT-02 第4節（出現分割＋等式接着）のランダム 3-CNF 270 個での照合（食い違い0）。
+
 ## 2026-12-06（ルミ）MIRAI-DIRECT-01-DIAG v1.0 の実行（登録：みらい）
 - `experiments/mirai_direct_diag.py`（実行前にコミット b58d285 で凍結）を1回実行。出力 `experiments/mirai_direct_diag_out/`。
   540入力×3候補が全完走。診断合格条件すべて満たす。エンジンの生の誤答0。②とは分離。
