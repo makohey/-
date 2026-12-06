@@ -1,5 +1,9 @@
 # 変更履歴
 
+## 2026-12-06（ルミ）MIRAI-DIRECT-01-DIAG v1.0 の実行（登録：みらい）
+- `experiments/mirai_direct_diag.py`（実行前にコミット b58d285 で凍結）を1回実行。出力 `experiments/mirai_direct_diag_out/`。
+  540入力×3候補が全完走。診断合格条件すべて満たす。エンジンの生の誤答0。②とは分離。
+
 ## 2026-12-06（ルミ）本丸直接攻略：精査を受けた追加
 - `experiments/honmaru.py` に κ(t)（定理A の届く範囲）の計算を追加、出力 `honmaru_kappa_output.txt`。
   悪魔ちゃんの反例どおり、Tseitin では κ はグラフの大きさによらず 3（変えた式の幅）。初稿の規模の主張は撤回。
