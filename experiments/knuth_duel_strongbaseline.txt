@@ -1,0 +1,18 @@
+available solvers: True
+=== cadical153 ===
+  PHP(11,10)           cadical153     -> 打切り(>2,000,000衝突)    conflicts= 2,000,001 wall=23.92s
+  PHP(13,12)           cadical153     -> 打切り(>2,000,000衝突)    conflicts= 2,000,000 wall=24.21s
+  Tseitin-UNSAT k=80   cadical153     -> 打切り(>2,000,000衝突)    conflicts= 2,000,000 wall=18.78s
+  Tseitin-UNSAT k=120  cadical153     -> 打切り(>2,000,000衝突)    conflicts= 2,000,001 wall=20.94s
+=== cryptominisat5 ===
+  PHP(11,10)           cryptominisat5 -> 使用不可 (AssertionError: Package 'pycryptosat' is unavailable. Check your installation.)
+  PHP(13,12)           cryptominisat5 -> 使用不可 (AssertionError: Package 'pycryptosat' is unavailable. Check your installation.)
+  Tseitin-UNSAT k=80   cryptominisat5 -> 使用不可 (AssertionError: Package 'pycryptosat' is unavailable. Check your installation.)
+  Tseitin-UNSAT k=120  cryptominisat5 -> 使用不可 (AssertionError: Package 'pycryptosat' is unavailable. Check your installation.)
+=== minisat22 ===
+  PHP(11,10)           minisat22      -> 打切り(>2,000,000衝突)    conflicts= 2,000,002 wall=12.35s
+  PHP(13,12)           minisat22      -> 打切り(>2,000,000衝突)    conflicts= 2,000,007 wall=20.24s
+  Tseitin-UNSAT k=80   minisat22      -> 打切り(>2,000,000衝突)    conflicts= 2,000,001 wall=4.13s
+  Tseitin-UNSAT k=120  minisat22      -> 打切り(>2,000,000衝突)    conflicts= 2,000,000 wall=4.72s
+
+[exited with code 0]
