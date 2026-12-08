@@ -22,6 +22,7 @@ python3 demo.py
 | `pnplab/runner.py` | 回す・照合する・報告書（Markdown）を出す |
 | `pnplab/jenga.py` | 自動ジェンガ（発案：所長）：崩れなければ外す、崩れたら戻して固定 |
 | `pnplab/easy.py` | 簡単さエンジン（逆方向探索）：2-SAT・Horn・XOR・マッチングの部品を後戻りなしで組み合わせる |
+| `pnplab/roundtable.py` | **円卓エンジン**（悪魔ちゃんの統合武器＋v2「領域台帳」）：プラグイン式チャネル＋関係伝播（往復）＋領域台帳・被覆判定 |
 | `experiments/` | 研究ごとの実験スクリプトと実出力 |
 | `CHANGELOG.md` | 変更履歴 |
 | `adversary/` | 意地悪役（悪魔ちゃんなど）が作った初見問題を置く場所 |
@@ -38,6 +39,22 @@ def my_idea(F, n, cost):
     return "UNSAT", "根拠の説明"
     return "未決", "理由"           # 決められないときは未決。SAT/UNSAT と言わない
 ```
+
+## 円卓エンジンの使い方（進化可能な共通計算機）
+
+```python
+from pnplab.roundtable import roundtable, DEFAULT_CHANNELS
+verdict, why, cost = roundtable(F, allow_split=True)   # SAT / UNSAT / 未決
+```
+
+- **チャネル＝部品**：`channel(F0, assign, cost) -> ("UNSAT",理由) / ("implied",{var:bool}) / ("none",None)`。
+  現在は単位伝播・偶奇(GF(2))・数え上げ(Hall)。**新しい部品はこの形で書いて `channels=[...]` に足すだけ**（＝進化点）。
+- **関係伝播（往復）**：チャネルが出した固定値を台帳に足し、固定点まで回す。偶奇でしか出ない固定値を
+  数え上げに渡す等、単体の部品が届かない所を繋ぐ（混合リレーで直列を超えることを実測済み）。
+- **領域台帳＋被覆**：`allow_split=True`(v2) で、往復が詰まったら領域(部分割当)を2分割。全領域が死ねばUNSAT。
+  `allow_split=False`(v1) は往復のみ（詰まれば未決）。
+- 健全性：SATは元式で必ず検証、UNSATは各領域の死因（空節／偶奇0=1／鳩＞巣）が健全な証明書。
+- 進化の余地：値域チャネル、双方向関係伝播のディスパッチャ、ノーグッド再利用、分割変数選択（`pick=`）。
 
 ## 約束
 

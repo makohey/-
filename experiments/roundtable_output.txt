@@ -1,0 +1,25 @@
+=== 円卓 v1/v2 独立再現・比較 ===
+
+[往復でしか決まらない混合リレー]
+■ 混合リレー h=4  真=UNSAT
+   v1(往復のみ)=UNSAT 領域=1  |  v2(往復+分割)=UNSAT 領域=1
+■ 混合リレー h=5  真=UNSAT
+   v1(往復のみ)=UNSAT 領域=1  |  v2(往復+分割)=UNSAT 領域=1
+■ 混合リレー h=6  真=UNSAT
+   v1(往復のみ)=UNSAT 領域=1  |  v2(往復+分割)=UNSAT 領域=1
+
+[parity-pair 近似（悪魔ちゃんのv2作例）]
+■ parity-pair-UNSAT n=5  真=SAT
+   v1(往復のみ)=未決    領域=1  |  v2(往復+分割)=SAT   領域=4
+■ parity-pair-SAT n=5  真=SAT
+   v1(往復のみ)=未決    領域=1  |  v2(往復+分割)=SAT   領域=2
+
+[構造むき出し（v1でも落ちるはず）]
+■ PHP(6,5)  真=UNSAT
+   v1(往復のみ)=UNSAT 領域=1  |  v2(往復+分割)=UNSAT 領域=1
+■ Tseitin-UNSAT k=40  真=UNSAT
+   v1(往復のみ)=UNSAT 領域=1  |  v2(往復+分割)=UNSAT 領域=1
+
+[対照：構造なし]
+■ ランダム3-SAT n=30  真=SAT
+   v1(往復のみ)=未決    領域=1  |  v2(往復+分割)=SAT   領域=5
