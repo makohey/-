@@ -183,16 +183,25 @@ def peel(F, cost):
         F -= done; F |= set(new)
 
 
-def read_parities(F, cost, kmax=6):
-    """同じ変数集合で、同じ偶奇の節が 2^(k-1) 本そろっていれば偶奇式として拾う（M0 と同じ考え方）"""
+def read_parities(F, cost, kmax=None):
+    """同じ変数集合で、同じ偶奇の節が 2^(k-1) 本そろっていれば偶奇式として拾う（M0 と同じ考え方）。
+    kmax=None（既定）で幅の上限なし＝大域XORも拾う（ルミ 2026-12-10: みらい共鳴v2 の破壊依頼で
+    kmax=6 だと幅7以上の展開XORを拾えず未決になる穴が露見。掃き出しは _forced_parities/gf2 が
+    全変数対応済なので、拾う側の上限だけが穴だった）。
+    健全性: 変数集合k個・同一偶奇の相異なる節が 2^(k-1) 本あるのは、そのXOR式の全falsify節と
+    一致する唯一の並び。よって幅に依らず XOR=r と同値（偽陽性なし）。コストは節数で頭打ち
+    （実在する節しか数えないので 2^k の人工的爆発は起きない）。"""
     groups = {}
+    maxw = 0
     for c in F:
         cost.tick("拾う", len(c))
         vs = tuple(sorted(abs(l) for l in c)); neg = sum(1 for l in c if l < 0) % 2
+        if len(vs) > maxw: maxw = len(vs)
         groups.setdefault((vs, neg), set()).add(c)
+    cap = maxw if kmax is None else kmax
     out = []
     for (vs, neg), cs in groups.items():
-        if 2 <= len(vs) <= kmax and len(cs) == 2 ** (len(vs) - 1):
+        if 2 <= len(vs) <= cap and len(cs) == 2 ** (len(vs) - 1):
             out.append((vs, 1 ^ neg))
     return out
 

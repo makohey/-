@@ -40,6 +40,9 @@ if __name__ == "__main__":
         t = time.perf_counter(); v2, w2, c2 = roundtable(F, nv, allow_split=False, fallback="cdcl"); t2 = time.perf_counter() - t
         _, conf = cadical(F)
         print(f"m={m:2d}(変数{nv}): 真={tv}")
-        print(f"   円卓 往復のみ(偶奇ch)  = {v1:5s} {t1:.3f}s  ← 偶奇chの kmax=6 で大域XOR(m≥7)を拾えず未決（ルミのエンジンの穴）")
-        print(f"   円卓 fallback=cdcl     = {v2:5s} {t2:.3f}s  CaDiCaL衝突={conf:,}  ← CDCLはXOR苦手、大域XORで衝突爆発")
+        print(f"   円卓 往復のみ(偶奇ch)  = {v1:5s} {t1:.3f}s  ← 修正後(2026-12-10): peel前後の両取りで大域XORを拾い即UNSAT。遅さは展開XOR 2^(m-1)節の符号化サイズ由来")
+        print(f"   円卓 fallback=cdcl     = {v2:5s} {t2:.3f}s  CaDiCaL衝突={conf:,}  ← CDCLはXOR苦手、大域XORで衝突が増える")
     print("\n判定：この例は『大域XOR矛盾』。真のGF(2)掃き出し1本なら即。重機構(補間/CEGAR)は過剰。")
+    print("修正記録: 偶奇chの穴＝peelが完全展開された広い大域XORを食い潰す＋拾う上限kmax=6。")
+    print("         → read_parities の上限撤廃＋parity_channel で peel前後の両方から偶奇式を合流。")
+    print("         みらいの破壊依頼が穴を正確に突いた＝破壊者としての貢献。共鳴v2自体は実測ゼロ・搭載見送り。")

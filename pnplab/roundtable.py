@@ -63,8 +63,17 @@ def parity_channel(F0, assign, cost):
     G = simplify(F0, dict(assign))
     if frozenset() in G:
         return "UNSAT", "空節"
+    # peel前（完全展開された広い大域XORはここで拾える）とpeel後（狭いTseitin鎖XORは
+    # 解消法で浮いてここで拾える）の両方から偶奇式を集めて合流する。
+    # ルミ 2026-12-10: peelだけだと幅の広い展開XORを食い潰して未決になる穴があった
+    # （みらい共鳴v2 の破壊依頼で露見）。両取りが本来の全変数GF(2)掃き出し。
     Gp = peel(set(G), cost)
-    eqs = read_parities(Gp, cost)
+    seen = set(); eqs = []
+    for src in (set(G), Gp):
+        for vs, r in read_parities(src, cost):
+            key = (vs, r)
+            if key not in seen:
+                seen.add(key); eqs.append((vs, r))
     if not eqs:
         return "none", None
     forced = _forced_parities(eqs)
