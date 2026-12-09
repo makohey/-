@@ -103,10 +103,28 @@ def pick_frequent(G, n, assign):
 
 # ---------- 円卓エンジン本体 ----------
 
+def _cdcl_residual(G, F0, assign, n, cost):
+    """残余 G を既存CDCL(CaDiCaL)に委譲（悪魔ちゃんv3の教訓：足腰は既存探索に任せる）。
+    往復で得た assign は全て健全な強制なので、残余の判定がそのまま全体の判定になる。"""
+    from pysat.solvers import Solver
+    cost.tick("CDCL委譲", 1)
+    if not G:
+        full = tuple(1 if assign.get(v, False) else 0 for v in range(1, n + 1))
+        return ("SAT", full, cost) if satisfies(F0, full) else None
+    with Solver(name="cadical153", bootstrap_with=[list(c) for c in G]) as s:
+        r = s.solve()
+        if r is False:
+            return ("UNSAT", "往復の強制の下で残余がCDCLでUNSAT", cost)
+        model = {abs(l): (l > 0) for l in s.get_model()}
+        full = tuple(1 if (assign.get(v, model.get(v, False))) else 0 for v in range(1, n + 1))
+        return ("SAT", full, cost) if satisfies(F0, full) else None
+
+
 def roundtable(F, n=None, channels=None, budget=200_000, allow_split=True,
-               pick=pick_frequent, trace=None):
+               pick=pick_frequent, trace=None, fallback=None):
     """返り: (判定, 根拠/解, Cost)。判定 ∈ {SAT, UNSAT, 未決}。
-    allow_split=False → v1（往復のみ）、True → v2（往復＋領域分割）。"""
+    allow_split=False → v1（往復のみ）、True → v2（往復＋領域分割）。
+    fallback="cdcl" → 往復で詰まったら残余を既存CDCLへ委譲（構造を読む目＋既存の足腰）。"""
     F0 = [frozenset(c) for c in F]
     n = n or nvars(F0)
     channels = channels or DEFAULT_CHANNELS
@@ -147,7 +165,12 @@ def roundtable(F, n=None, channels=None, budget=200_000, allow_split=True,
             full = tuple(1 if assign.get(v, False) else 0 for v in range(1, n + 1))
             if satisfies(F0, full):
                 return "SAT", full, cost
-        # --- 未決領域：分割するか止めるか ---
+        # --- 未決領域：CDCL委譲 → 分割 → 止める の順 ---
+        if fallback == "cdcl":
+            res = _cdcl_residual(G, F0, assign, n, cost)
+            if res is not None:
+                return res
+            continue   # この領域は死（残余UNSAT）
         if allow_split:
             v = pick(G, n, assign)
             if v is None:

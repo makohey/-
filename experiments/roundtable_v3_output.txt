@@ -1,0 +1,35 @@
+=== 円卓v3精査：自前探索補強 vs CDCL委譲 ===
+
+[構造を読む目が効く：往復で即（全アーム同じはず）]
+■ 混合リレー h=5  真=UNSAT
+   v1往復のみ   : UNSAT 領域     1 0.001s
+   v2往復+自前分割: UNSAT 領域     1 0.001s
+   v3教訓 往復+CDCL委譲: UNSAT 領域  1 0.001s
+■ PHP(7,6)  真=UNSAT
+   v1往復のみ   : UNSAT 領域     1 0.001s
+   v2往復+自前分割: UNSAT 領域     1 0.001s
+   v3教訓 往復+CDCL委譲: UNSAT 領域  1 0.001s
+■ Tseitin-UNSAT k=60  真=UNSAT
+   v1往復のみ   : UNSAT 領域     1 0.005s
+   v2往復+自前分割: UNSAT 領域     1 0.001s
+   v3教訓 往復+CDCL委譲: UNSAT 領域  1 0.001s
+
+[構造が無い/薄い：自前探索の限界が出る所]
+■ ランダムUNSAT n=14 m=60  真=UNSAT
+   v1往復のみ   : 未決    領域     1 0.001s
+   v2往復+自前分割: UNSAT 領域    13 0.004s
+   v3教訓 往復+CDCL委譲: UNSAT 領域  1 0.001s
+■ ランダムUNSAT n=16 m=68  真=UNSAT
+   v1往復のみ   : 未決    領域     1 0.001s
+   v2往復+自前分割: UNSAT 領域    13 0.004s
+   v3教訓 往復+CDCL委譲: UNSAT 領域  1 0.001s
+■ ランダムSAT n=30 m=120  真=SAT
+   v1往復のみ   : 未決    領域     1 0.001s
+   v2往復+自前分割: SAT   領域     5 0.004s
+   v3教訓 往復+CDCL委譲: SAT   領域  1 0.001s
+
+[硬いUNSAT：自前分割が領域爆発する所]
+■ PHP(9,8)  真=UNSAT
+   v1往復のみ   : UNSAT 領域     1 0.002s
+   v2往復+自前分割: UNSAT 領域     1 0.002s
+   v3教訓 往復+CDCL委譲: UNSAT 領域  1 0.001s
