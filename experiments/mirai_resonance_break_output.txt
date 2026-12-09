@@ -1,0 +1,13 @@
+=== みらい共鳴v2 破壊精査：破壊対象の理論例を既存手段で ===
+
+m= 8(変数16): 真=UNSAT
+   円卓 往復のみ(偶奇ch)  = 未決    0.008s  ← 偶奇chの kmax=6 で大域XOR(m≥7)を拾えず未決（ルミのエンジンの穴）
+   円卓 fallback=cdcl     = UNSAT 0.009s  CaDiCaL衝突=128  ← CDCLはXOR苦手、大域XORで衝突爆発
+m=12(変数24): 真=UNSAT
+   円卓 往復のみ(偶奇ch)  = 未決    0.281s  ← 偶奇chの kmax=6 で大域XOR(m≥7)を拾えず未決（ルミのエンジンの穴）
+   円卓 fallback=cdcl     = UNSAT 0.353s  CaDiCaL衝突=2,070  ← CDCLはXOR苦手、大域XORで衝突爆発
+m=16(変数32): 真=UNSAT
+   円卓 往復のみ(偶奇ch)  = 未決    14.980s  ← 偶奇chの kmax=6 で大域XOR(m≥7)を拾えず未決（ルミのエンジンの穴）
+   円卓 fallback=cdcl     = UNSAT 17.916s  CaDiCaL衝突=33,796  ← CDCLはXOR苦手、大域XORで衝突爆発
+
+判定：この例は『大域XOR矛盾』。真のGF(2)掃き出し1本なら即。重機構(補間/CEGAR)は過剰。
