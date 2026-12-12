@@ -53,12 +53,16 @@ def problems():
     out.append(pick_random("SAT")); out.append(pick_random("UNSAT"))
     return out
 
-# 自己検査：引数で渡したファイルの EXTRA を席に足す
-if len(sys.argv) > 1:
-    import runpy
-    extra = runpy.run_path(sys.argv[1]).get("EXTRA", [])
+# 席に残した武器：experiments/table_seats/ の *.py にある EXTRA は毎回自動で座る。
+# 合格も不合格も同じ扱い（所長 2026-12-12）。単独でダメでも、組めば効くことがある。
+# 自己検査：引数で渡したファイルの EXTRA も足す。
+import runpy, glob, os
+seat_files = sorted(glob.glob(os.path.join("experiments", "table_seats", "*.py"))) + sys.argv[1:]
+for path in seat_files:
+    extra = runpy.run_path(path).get("EXTRA", [])
     SEATS.extend(extra)
-    print("足した席:", ", ".join(f"{w.wid} {w.name}" for w in extra))
+    if extra:
+        print("足した席:", ", ".join(f"{w.wid} {w.name}" for w in extra), f"（{path}）")
 
 rows = []
 for name, F, n in problems():
