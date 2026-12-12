@@ -22,7 +22,10 @@
 """
 import time
 from collections import defaultdict
-from pysat.solvers import Solver
+try:
+    from pysat.solvers import Solver
+except ImportError:                 # 部品なし版：CDCLの席は休み、構造の席は動く
+    Solver = None
 
 from .core import Cost, satisfies, nvars
 from .easy import simplify
@@ -106,6 +109,8 @@ def verify_sat(st, partial):
     full = {v: partial.get(v, False) for v in range(1, st.n + 1)}
     if satisfies(st.F0, full):
         return full, ""
+    if Solver is None:
+        return None, "消された変数の復元には python-sat が要る（部品なし版では検証できず）"
     live = {abs(l) for c in st.F for l in c} | set(st.assign)
     assum = [v if partial.get(v, False) else -v for v in live if v in partial]
     with Solver(name="cadical153", bootstrap_with=[list(c) for c in st.F0]) as s:
@@ -132,6 +137,8 @@ def _finish(st, before, t0):
 
 def _cdcl(st):
     t0 = time.perf_counter()
+    if Solver is None:
+        return Result("none", st, "CDCLは休み（python-sat が入っていない）", "", 0, 0.0, None)
     G = st.residual()
     if frozenset() in G:
         return Result("UNSAT", st, "空節", PROOF_RULE, 0, time.perf_counter() - t0, 0)

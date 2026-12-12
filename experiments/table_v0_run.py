@@ -1,19 +1,44 @@
 """解決法の丸テーブル v0 の実行（ルミ・2026-12-12）
+使い方：
+  python experiments/table_v0_run.py                    … 共通の問題集で全席を回す
+  python experiments/table_v0_run.py my_weapon.py       … 自分の武器を足して自己検査（my_weapon.py に EXTRA = [Weapon(...)] を書く）
+  python-sat が無い作業場でも動く（CDCLの席だけ休み）。
 既知の問題で回し、単独・向きつき2つ組・円卓の往復・止まったときの診断を記録する。
 出力：table_v0_output.jsonl（細かい数字）／table_v0_report.md（短い報告、Notionに載せる元）"""
 import sys, json, itertools, time
 sys.path.insert(0, "."); sys.path.insert(0, "experiments")
-from pysat.solvers import Solver
+try:
+    from pysat.solvers import Solver
+except ImportError:
+    Solver = None
 from pnplab.table import SEATS, STRUCT, State, seat, table_fixpoint, compare_pair, diagnose, run_seq
-from pnplab.shelf import php, tseitin, random3
-from karp_roundtable import gen_mix_relay
-from mirai_resonance_break import mirai_example
+from pnplab.shelf import php, tseitin, random3, mix_relay, mirai_xor
 
-def truth(F):
+# python-sat が無い作業場用：ランダム3-SATの正解は、python-sat 版の実測（2026-12-12）で確かめた値
+KNOWN = {"ランダム3-SAT n=40 密度4.26 種4": "SAT", "ランダム3-SAT n=40 密度4.26 種0": "UNSAT"}
+
+# 作り方から解なしと決まっている問題（鳩の巣・奇Tseitin・混合リレー・みらいの大域XOR）
+BY_CONSTRUCTION = ("鳩の巣", "混合リレー", "みらいの大域XOR")
+
+def truth(F, name=None):
+    if Solver is None:
+        if name in KNOWN:
+            return KNOWN[name] + "（既知）"
+        if name.startswith(BY_CONSTRUCTION) or (name.startswith("Tseitin") and name.endswith("奇")):
+            return "UNSAT（作り方から）"
+        from pnplab.core import truth as brute
+        n = max(abs(l) for c in F for l in c)
+        if n <= 24:
+            return "SAT" if brute([frozenset(c) for c in F], n) else "UNSAT"
+        return "未確認"
     with Solver(name="cadical153", bootstrap_with=[list(c) for c in F]) as s:
         return "SAT" if s.solve() else "UNSAT"
 
 def pick_random(sat_wanted, n=40, ratio=4.26):
+    if Solver is None:
+        seed = 4 if sat_wanted == "SAT" else 0
+        _, F, nv, _ = random3(n, ratio, seed)
+        return (f"ランダム3-SAT n={n} 密度{ratio} 種{seed}", F, nv)
     for seed in range(200):
         _, F, nv, _ = random3(n, ratio, seed)
         if truth(F) == sat_wanted:
@@ -23,16 +48,23 @@ def problems():
     out = []
     name, F, n, _ = php(5); out.append((name, F, n))
     name, F, n, _ = tseitin(16, 1, True); out.append((name, F, n))
-    F = gen_mix_relay(5); out.append(("混合リレー h=5", F, max(abs(l) for c in F for l in c)))
-    F, n = mirai_example(8); out.append(("みらいの大域XOR m=8", F, n))
+    name, F, n, _ = mix_relay(5); out.append((name, F, n))
+    name, F, n, _ = mirai_xor(8); out.append((name, F, n))
     out.append(pick_random("SAT")); out.append(pick_random("UNSAT"))
     return out
+
+# 自己検査：引数で渡したファイルの EXTRA を席に足す
+if len(sys.argv) > 1:
+    import runpy
+    extra = runpy.run_path(sys.argv[1]).get("EXTRA", [])
+    SEATS.extend(extra)
+    print("足した席:", ", ".join(f"{w.wid} {w.name}" for w in extra))
 
 rows = []
 for name, F, n in problems():
     t0 = time.perf_counter()
     st0 = State(F, n=n)
-    truth_v = truth(F)
+    truth_v = truth(F, name)
     alone = {w.wid: w(st0) for w in SEATS}
     for w in SEATS:
         (w.good if alone[w.wid].solved else w.stuck).append(name)
@@ -58,10 +90,11 @@ for name, F, n in problems():
                "unlock": [[fx, v, b, f] for fx, v, b, f in diag["unlock"]]},
            "wall": round(time.perf_counter() - t0, 2)}
     # 健全性の照合：解あり／解なしが正解と食い違ったら大声で
+    tv = truth_v.replace("（既知）", "").replace("（作り方から）", "")
     for k, v in alone.items():
-        if v.solved and v.status != truth_v:
+        if v.solved and tv in ("SAT", "UNSAT") and v.status != tv:
             print("!!! 食い違い", name, k, v.status, truth_v)
-    if tab.solved and tab.status != truth_v:
+    if tab.solved and tv in ("SAT", "UNSAT") and tab.status != tv:
         print("!!! 食い違い 円卓", name, tab.status, truth_v)
     rows.append(row)
     print(f"{name}: 正解={truth_v} 円卓={tab.short()} 円卓+CDCL={tc.status} ({row['wall']}s)")

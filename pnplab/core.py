@@ -3,7 +3,10 @@
 式 F は「節のリスト」。節はリテラル（正負の整数）の frozenset。変数は 1..n。
 """
 import itertools, random, time
-from pysat.solvers import Solver
+try:
+    from pysat.solvers import Solver   # 無くても構造の席は動く（丸テーブルの部品なし版）
+except ImportError:
+    Solver = None
 
 
 class Cost:
@@ -39,7 +42,9 @@ def satisfies(F, assign):
 def truth(F, n=None):
     """正解。n≦16 なら全列挙、それより大きければ minisat22。評価のときだけ使う。"""
     n = n or nvars(F)
-    if n <= 16:
+    if n <= 16 or Solver is None:
+        if n > 24:
+            raise RuntimeError("python-sat が無いので、変数25個以上の正解は出せない")
         return any(satisfies(F, bits) for bits in itertools.product((0, 1), repeat=n))
     with Solver(name="minisat22", bootstrap_with=[sorted(c) for c in F]) as s:
         return s.solve()

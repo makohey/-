@@ -6,7 +6,10 @@
 費用は cost.tick("分類", 回数) で数える。分類名は自由（候補探し・確認・判定・検証 など）。
 """
 import random, sys
-from pysat.solvers import Solver
+try:
+    from pysat.solvers import Solver   # 無くても構造の席は動く（丸テーブルの部品なし版）
+except ImportError:
+    Solver = None
 from .core import unit_propagate, satisfies
 
 sys.setrecursionlimit(100000)

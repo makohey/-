@@ -132,3 +132,41 @@ def php_mut(holes, drop=0, noise=0, seed=0):
     for c in rng.sample(neg, drop): F.remove(c)
     F += [frozenset(_lit(v, rng) for v in rng.sample(range(1, n + 1), 3)) for _ in range(noise)]
     return (f"{name} 禁止節-{drop} 雑音+{noise}", F, n, {"family": "php"})
+
+
+def mix_relay(h):
+    """混合リレー（ルミ 2026-12-09 karp_roundtable より移設）：PHP(h,h)＋存在フラグge付き追加鳩＋
+    偶奇ブロック（ge=1 を GF(2) でだけ強制）。全体は解なし。偶奇→数え上げの往復で初めて落ちる。"""
+    def p(i, j): return i * h + j + 1
+    base = h * h
+    def g(j): return base + j + 1
+    ge = base + h + 1
+    a, b = base + h + 2, base + h + 3
+    F = []
+    for i in range(h):
+        F.append(frozenset(p(i, j) for j in range(h)))
+    for j in range(h):
+        for i1 in range(h):
+            for i2 in range(i1 + 1, h):
+                F.append(frozenset((-p(i1, j), -p(i2, j))))
+    F.append(frozenset((-ge,) + tuple(g(j) for j in range(h))))
+    for j in range(h):
+        for i in range(h):
+            F.append(frozenset((-g(j), -p(i, j))))
+        for j2 in range(j + 1, h):
+            F.append(frozenset((-g(j), -g(j2))))
+    F += xor_cnf([ge, a, b], 1)
+    F += xor_cnf([a, b], 0)
+    return (f"混合リレー h={h}", F, base + h + 3, {"family": "mix_relay"})
+
+
+def mirai_xor(m):
+    """みらいの大域XOR（共鳴v2の破壊対象・2026-12-10より移設）：2m変数、各組(a_i,b_i)の和が1、
+    全体偶奇=0 と 全体偶奇=1 を両方課す → 解なし。偶奇は2^(m-1)節に完全展開。"""
+    F = []; av = []
+    for i in range(m):
+        a, b = 2 * i + 1, 2 * i + 2; av.append(a)
+        F += [frozenset((a, b)), frozenset((-a, -b))]
+    F += xor_cnf(av, 0)
+    F += xor_cnf(av, 1)
+    return (f"みらいの大域XOR m={m}", F, 2 * m, {"family": "mirai_xor"})
